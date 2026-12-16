@@ -7,8 +7,7 @@
     {
       "name": "neko",
       "source": {
-        "source": "git-subdir",
-        "url": "https://github.com/marcorusc/mcp-biomodelling-servers.git",
+        "source": "local",
         "path": "./plugins/neko"
       },
       "policy": {
@@ -20,8 +19,7 @@
     {
       "name": "maboss",
       "source": {
-        "source": "git-subdir",
-        "url": "https://github.com/marcorusc/mcp-biomodelling-servers.git",
+        "source": "local",
         "path": "./plugins/maboss"
       },
       "policy": {
@@ -33,8 +31,7 @@
     {
       "name": "physicell",
       "source": {
-        "source": "git-subdir",
-        "url": "https://github.com/marcorusc/mcp-biomodelling-servers.git",
+        "source": "local",
         "path": "./plugins/physicell"
       },
       "policy": {
@@ -46,8 +43,7 @@
     {
       "name": "biomass",
       "source": {
-        "source": "git-subdir",
-        "url": "https://github.com/marcorusc/mcp-biomodelling-servers.git",
+        "source": "local",
         "path": "./plugins/biomass"
       },
       "policy": {
