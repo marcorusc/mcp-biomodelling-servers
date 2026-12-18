@@ -39,7 +39,7 @@ def test_source_version_matches_project_metadata() -> None:
 
 def test_biomass_entrypoint_dependency_and_graph_extra() -> None:
     project = _project_text()
-    assert '"biomass[graph]>=0.14.0,<0.15"' in project
+    assert '"biomass[graph]>=0.15.0,<0.16"' in project
     assert '"pygraphviz>=2.0.4,<3"' in project
     assert "biomass-graph = []" in project
     assert 'mcp-biomass-server = "mcp_biomodelling_servers.biomass:main"' in project
@@ -49,7 +49,7 @@ def test_biomass_entrypoint_dependency_and_graph_extra() -> None:
 def test_project_requires_coordinated_neko_release() -> None:
     assert (
         re.search(
-            r'^\s*"nekomata>=1\.10\.2,<2",$',
+            r'^\s*"nekomata>=1\.11\.0,<2",$',
             _project_text(),
             flags=re.MULTILINE,
         )

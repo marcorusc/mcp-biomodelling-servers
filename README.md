@@ -52,12 +52,18 @@ python -m pip install mcp-biomodelling-servers
 ```
 
 This installs every server's modelling dependencies, including NeKo
-(`nekomata` 1.10.2 or newer, below 2.0), PhysiCell-settings 0.6.3 or newer
+(`nekomata` 1.11.0 or newer, below 2.0), PhysiCell-settings 0.6.3 or newer
 (below 0.7), the bundled MaBoSS engine and PyGraphviz. To reproduce a specific
 release, pin it, for example `mcp-biomodelling-servers==2.5.2`.
 
+The current source and CI compatibility baseline is NeKo 1.11.0, BioMASS
+0.15.0, pyMaBoSS 0.8.17, cMaBoSS 1.0.0b34, PhysiCell-settings 0.6.3,
+MCP SDK 2.3.0, and PyGraphviz 2.0.4. Exact CI versions live in
+`requirements-ci-wave1.txt`; runtime dependencies use bounded ranges.
+BioMASS continues to use Text2Model's default `match` engine.
+
 The MaBoSS engine package, `cmaboss`, has no stable release yet: every build
-on PyPI is a `1.0.0b*` pre-release. The dependency `cmaboss>=1.0.0b32,<2` names
+on PyPI is a `1.0.0b*` pre-release. The dependency `cmaboss>=1.0.0b34,<2` names
 a pre-release, so `pip` and `uv` accept these builds without
 `--pre`/`--prerelease` flags, and a stable `1.x` will satisfy the same range
 once it is published. A resolver configured to reject all pre-releases cannot
@@ -417,7 +423,7 @@ retaining v1 reading and exact stage-parent validation. See
 [Boolean lineage v2](docs/boolean-lineage-v2.md) for derivative semantics,
 approval boundaries, offline verification and safe capture helpers.
 
-Versions written by this release (`nekomata` 1.10.2 or newer always provides
+Versions written by this release (`nekomata` 1.11.0 or newer always provides
 the NeKo history that a curation companion needs):
 
 | Document | Written | Without a NeKo curation companion | Also read |

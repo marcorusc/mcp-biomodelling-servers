@@ -25,21 +25,21 @@ classifiers = [
     "Programming Language :: Python :: 3.15",
 ]
 dependencies = [
-    "mcp>=2,<3",
+    "mcp>=2.3,<3",
     "anyio>=4.9; python_version < '3.14'",
     "anyio>=4.10; python_version >= '3.14'",
     "pydantic>=2.12",
     "pandas>=2.2,<4",
     "matplotlib>=3.8,<4",
-    "nekomata>=1.10.2,<2",
-    "maboss>=0.8.15,<0.9",
+    "nekomata>=1.11.0,<2",
+    "maboss>=0.8.17,<0.9",
     # The MaBoSS server simulates with this bundled engine, not the MaBoSS executable.
-    "cmaboss>=1.0.0b32,<2",
+    "cmaboss>=1.0.0b34,<2",
     "physicell-settings>=0.6.3,<0.7",
     "requests>=2.31,<3",
     "tabulate>=0.9,<1",
     # Graph rendering is built in: PyGraphviz wheels bundle Graphviz.
-    "biomass[graph]>=0.14.0,<0.15",
+    "biomass[graph]>=0.15.0,<0.16",
     "pygraphviz>=2.0.4,<3",
 ]
 

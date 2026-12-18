@@ -64,9 +64,9 @@ jobs:
           assert hasattr(Network, "state_count"), "Missing NeKo lightweight history count"
 
           neko_version = Version(version("nekomata"))
-          if not Version("1.10.2") <= neko_version < Version("2"):
+          if not Version("1.11.0") <= neko_version < Version("2"):
               raise SystemExit(
-                  "Expected NeKo >=1.10.2,<2, "
+                  "Expected NeKo >=1.11.0,<2, "
                   f"got {neko_version}."
               )
 
@@ -376,9 +376,9 @@ jobs:
           assert hasattr(Network, "state_count"), "Missing NeKo lightweight history count"
 
           neko_version = Version(version("nekomata"))
-          if not Version("1.10.2") <= neko_version < Version("2"):
+          if not Version("1.11.0") <= neko_version < Version("2"):
               raise SystemExit(
-                  "Expected NeKo >=1.10.2,<2, "
+                  "Expected NeKo >=1.11.0,<2, "
                   f"got {neko_version}."
               )
 

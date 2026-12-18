@@ -19,7 +19,7 @@ def biomass_agent_manual_resource() -> str:
 
 @mcp.resource(
     "docs://biomass/reaction_syntax",
-    name="BioMASS 0.14 Reaction Syntax and Kinetics",
+    name="BioMASS 0.15 Reaction Syntax and Kinetics",
     description="Read before authoring: canonical statements, generated kinetics, parameters, sharing, and the server's supported Text2Model subset.",
     mime_type="text/markdown",
 )
