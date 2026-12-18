@@ -12,6 +12,8 @@ NEKO_SERVER_INSTRUCTIONS = (
     " Use edit_interactions only for explicitly authorized, cited add/set_effect "
     "changes between existing nodes. Get expected network/state IDs from status. "
     "Editing and history navigation do not approve or export a handoff."
+    " For custom resources, prepare a Universe with create_universe, check its "
+    "dimensions with inspect_universe, then pass universe_id to create_network."
 )
 
 
@@ -47,6 +49,7 @@ NEKO_AGENT_MANUAL = """
 * **Sessions:** `create_session`, `list_sessions`, `set_default_session`, `delete_session`, `status`, `reset_network`
 * **Construction:** `create_network`, `add_nodes` (batch add, optional cheap
   direct-neighbour autoconnect), `remove_gene`, `remove_interaction`
+* **Universes:** `create_universe`, `inspect_universe`
 * **Connectivity diagnostics:** `analyze_connectivity` (isolated nodes + full
   component partition), `analyze_gene_set` (requested-gene resolution,
   internal/boundary edges, and induced components),
@@ -74,6 +77,30 @@ NEKO_AGENT_MANUAL = """
   remain explicit. Database names describe construction, not every edge's origin.
 * **Handoff:** `export_neko_handoff` records exact sanitized Boolean nodes,
   declared outputs, package versions, history state, and artifact digests.
+
+## Prepared Universes
+The existing database shortcuts remain available. To choose other resources,
+call create_universe with sources=[{"provider": "psp"}] or a list of providers
+(omnipath, signor, psp, phosphosignor, huri). PhosphoSIGNOR supports activity
+and phosphosite representations; use identifiers='genesymbol' when aligning
+with PSP. Set merge_effects=true only after aligning endpoint naming; NeKo
+preserves conflicting signs and rejects ambiguous aliases.
+
+Alternatively pass resource_file (absolute path) or resource_text, with
+resource_format='tsv', 'csv', or 'json'. Map external column names with
+column_mapping; tables need source and target plus effect or sign flags.
+JSON can preserve nested evidence and attributes such as node_aliases.
+Each returned snapshot_file is a reusable JSON input, including after restart
+or in another session. Universe IDs belong to their creating session.
+
+inspect_universe returns dimensions, source/filter flags and at most three
+short warnings, without rows or node lists. Pass its universe_id to
+create_network in the same session, omitting database. Later connection tools
+mine that fixed snapshot. Creating another Universe does not change the
+network. Resource include_nodes/exclude_nodes filters act before path searches;
+include_nodes restricts both endpoints and removes other possible intermediates.
+For externally prepared tables without resource consensus flags, use
+consensus=false during network construction when appropriate.
 
 ## 3. Connection Strategy Cost Guide
 Choose the cheapest strategy that can plausibly close the gap; escalate only

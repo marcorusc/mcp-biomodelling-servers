@@ -14,6 +14,7 @@ MODULES = (
     "MaBoSS.server", "PhysiCell.server",
     # NeKo imports nekomata on first tool use, so its server imports offline.
     "NeKo.server", "cli", "neko",
+    "NeKo.services.universes", "NeKo.tools.universes",
 )
 
 

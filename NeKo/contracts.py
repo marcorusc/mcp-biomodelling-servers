@@ -5,7 +5,9 @@ from __future__ import annotations
 from typing import Annotated, Literal
 
 from mcp.types import ToolAnnotations
-from pydantic import BeforeValidator, Field
+from pydantic import BeforeValidator, Field, model_validator
+
+from mcp_biomodelling_servers.structured_outputs import StructuredOutputModel
 
 
 def _lower_string(value: object) -> object:
@@ -27,6 +29,43 @@ NonEmptyString = Annotated[
 NonEmptyStringList = Annotated[list[NonEmptyString], Field(min_length=1)]
 
 Database = Literal["omnipath", "signor"]
+
+
+class UniverseSource(StructuredOutputModel):
+    """Options passed to one public NeKo resource loader."""
+
+    provider: Literal["omnipath", "signor", "psp", "phosphosignor", "huri"]
+    path: NonEmptyString | None = Field(None, description="Local SIGNOR TSV for SIGNOR or PhosphoSIGNOR.")
+    organism: Literal["human", "mouse", "rat"] | None = Field(None, description="PSP organism; defaults to human.")
+    kinase_substrate: NonEmptyString | None = Field(None, description="Optional local PSP kinase-substrate TSV.")
+    regulatory_sites: NonEmptyString | None = Field(None, description="Optional local PSP regulatory-sites TSV.")
+    representation: Literal["activity", "phosphosite"] | None = Field(None, description="PhosphoSIGNOR view; defaults to activity.")
+    identifiers: Literal["uniprot", "genesymbol"] | None = Field(None, description="PhosphoSIGNOR endpoint naming; use genesymbol to align with PSP.")
+    effect_scope: Literal["all", "activity"] | None = Field(None, description="PhosphoSIGNOR effect qualification filter; defaults to all.")
+    include_scores: bool | None = Field(None, description="Download optional PhosphoSIGNOR scores; scores never determine signs.")
+    scores: NonEmptyString | None = Field(None, description="Optional local PhosphoSIGNOR score table.")
+
+    @model_validator(mode="after")
+    def provider_options(self):
+        allowed = {
+            "omnipath": set(), "huri": set(), "signor": {"path"},
+            "psp": {"organism", "kinase_substrate", "regulatory_sites"},
+            "phosphosignor": {"path", "representation", "identifiers", "effect_scope", "include_scores", "scores"},
+        }
+        options = self.model_dump(exclude_none=True).keys() - {"provider"}
+        if unsupported := options - allowed[self.provider]:
+            raise ValueError(f"Unsupported {self.provider} options: {sorted(unsupported)}")
+        return self
+
+
+class UniverseFilters(StructuredOutputModel):
+    """Explicit filtering of resource endpoints, independent of network seeds."""
+
+    only_signed: bool = Field(False, description="Exclude undefined interactions, retaining bimodal and complex-formation interactions as NeKo connection methods do.")
+    include_nodes: list[NonEmptyString] | None = Field(None, min_length=1, max_length=10000, description="Retain only interactions whose two canonical endpoints or known aliases are in this list. This removes other potential path intermediates.")
+    exclude_nodes: list[NonEmptyString] | None = Field(None, min_length=1, max_length=10000, description="Remove interactions touching these canonical endpoints or known aliases.")
+
+
 PathPolicy = Literal["one_shortest", "all_shortest", "all_bounded"]
 ReusePolicy = Literal["none", "discovered_paths", "induced_subgraph"]
 NormalizedVerbosity = Annotated[
