@@ -26,7 +26,8 @@ NEKO_AGENT_MANUAL = """
    only_signed=True, consensus=True)`
 2. **Build:** `create_network([...list_of_initial_genes...], database='omnipath')`.
    To start from a SIF this server cannot read, pass its content as `sif_text`.
-3. **Curate:** resolve bimodal edges (BNET export requires it). Use
+3. **Curate for Boolean export:** retain undefined and bimodal effects while
+   inspecting topology. Before BNET export, resolve bimodal edges. Use
    `edit_interactions(operation='set_effect')` with evidence where the sign
    matters; `remove_bimodal_interactions()` deletes all remaining ones and can
    disconnect the network. Then `remove_undefined_interactions()`.
@@ -102,13 +103,63 @@ include_nodes restricts both endpoints and removes other possible intermediates.
 For externally prepared tables without resource consensus flags, use
 consensus=false during network construction when appropriate.
 
+## Phosphosite path recipe
+Keep phosphosites (SHC1_Y427) distinct from their parent proteins (SHC1).
+Build paths between the requested seeds first, then add terminal site-to-parent
+effects. Including parents as initial seeds changes the path search.
+
+For a PSP versus PhosphoSIGNOR comparison, create separate Universes:
+* PSP: sources=[{"provider": "psp"}].
+* PhosphoSIGNOR: sources=[{"provider": "phosphosignor",
+  "representation": "phosphosite", "identifiers": "genesymbol",
+  "effect_scope": "activity"}].
+
+representation controls node structure; effect_scope selects qualifying
+evidence. effect_scope='all' can add edges and shorter alternative routes.
+Use inspect_universe for dimensions without retrieving interaction tables.
+
+Reference seeds: EGFR, SHC1_Y427, PTPN11_Y542. Search with one_shortest,
+max_len=7, reuse_policy='discovered_paths', only_signed=False, consensus=False.
+The current API caps create_network and set_default_params at four edges;
+apply_global_connection accepts seven. To avoid an earlier seed-path search,
+use this sequence (pass session_id on every call):
+
+```python
+create_network(list_of_initial_genes=['EGFR'], universe_id=universe_id,
+               max_len=1, only_signed=False, consensus=False)
+add_nodes(genes=['SHC1_Y427', 'PTPN11_Y542'], autoconnect=False)
+status()  # Record the seed-only state_id for policy comparisons.
+preview_connection_impact()
+apply_global_connection(strategy='complete_connection', max_len=7,
+                        path_policy='one_shortest',
+                        reuse_policy='discovered_paths',
+                        only_signed=False, consensus=False)
+parents = ['SHC1', 'PTPN11']  # PSP; use ['SHC1'] for PhosphoSIGNOR.
+add_nodes(genes=parents, autoconnect=True, only_signed=False, consensus=False)
+list_genes_and_interactions(verbosity='preview')
+```
+
+The parent lists above belong to this reference example; choose them for the
+requested display and verify available site effects. Autoconnect retrieves
+resource-backed direct interactions and may add other edges among current
+nodes. The seven-edge bound applies to path construction before this completion.
+
+Use all_shortest only when equally short alternatives are requested. To compare
+policies, restore the recorded seed-only state with
+navigate_network_history(action='checkout', state_id=...) before each search:
+complete_connection uses all current nodes, including added intermediates.
+one_shortest selects one route per search, but combined routes and direct-edge
+completion can still produce alternative paths in the final graph. Retain
+undefined and bimodal effects for inspection; resolve them separately for
+Boolean export.
+
 ## 3. Connection Strategy Cost Guide
 Choose the cheapest strategy that can plausibly close the gap; escalate only
 if it fails. All costs assume seed/group sizes of a few dozen genes.
 
 | Tool | Strategy | Cardinality | Relative cost | Notes |
 |---|---|---|---|---|
-| `add_nodes` | `autoconnect=True` | new node(s) -> existing network | Very low | Direct-neighbour edges only (equivalent to maxlen=1); no multi-step path search |
+| `add_nodes` | `autoconnect=True` | current nodes, including new nodes | Very low | Resource-backed direct edges only (equivalent to maxlen=1); no multi-step path search |
 | `connect_targeted_nodes` | `connect_to_upstream_nodes` | specific node(s) | Low, bounded by `depth` | Cascades upstream from the given nodes only |
 | `connect_targeted_nodes` | `connect_subgroup` | one node list | Moderate, ~O(pairs in group) | Pairwise path search within the group only |
 | `bridge_components` | `connect_component` (A, B) | group A <-> group B | Moderate-high | Also silently runs `connect_subgroup` on every node NOT in A or B as a side effect |

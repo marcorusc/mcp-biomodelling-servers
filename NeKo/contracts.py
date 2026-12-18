@@ -39,9 +39,9 @@ class UniverseSource(StructuredOutputModel):
     organism: Literal["human", "mouse", "rat"] | None = Field(None, description="PSP organism; defaults to human.")
     kinase_substrate: NonEmptyString | None = Field(None, description="Optional local PSP kinase-substrate TSV.")
     regulatory_sites: NonEmptyString | None = Field(None, description="Optional local PSP regulatory-sites TSV.")
-    representation: Literal["activity", "phosphosite"] | None = Field(None, description="PhosphoSIGNOR view; defaults to activity.")
+    representation: Literal["activity", "phosphosite"] | None = Field(None, description="PhosphoSIGNOR node structure, independent of effect_scope; defaults to activity.")
     identifiers: Literal["uniprot", "genesymbol"] | None = Field(None, description="PhosphoSIGNOR endpoint naming; use genesymbol to align with PSP.")
-    effect_scope: Literal["all", "activity"] | None = Field(None, description="PhosphoSIGNOR effect qualification filter; defaults to all.")
+    effect_scope: Literal["all", "activity"] | None = Field(None, description="PhosphoSIGNOR evidence qualification; defaults to all. Activity restricts evidence to activity effects; all can add edges and shorter routes.")
     include_scores: bool | None = Field(None, description="Download optional PhosphoSIGNOR scores; scores never determine signs.")
     scores: NonEmptyString | None = Field(None, description="Optional local PhosphoSIGNOR score table.")
 

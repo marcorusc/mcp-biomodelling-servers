@@ -250,13 +250,33 @@ session, call `create_universe(resource_file=SNAPSHOT_PATH,
 resource_format="json", session_id=...)`. This also supports an external
 preparation pipeline without requiring a separate MCP server.
 
+### Phosphosite paths
+
+For PSP versus PhosphoSIGNOR comparisons, prepare separate Universes. Configure
+PhosphoSIGNOR with `representation="phosphosite"`, `identifiers="genesymbol"`,
+and `effect_scope="activity"`: representation controls nodes, while effect scope
+selects evidence. Using `"all"` can add edges and shorter alternative routes.
+
+Build paths between phosphosite seeds before adding their parent proteins with
+`add_nodes(autoconnect=True)` and the same sign/consensus settings. Inspect the
+result because autoconnect can also add other resource-backed direct edges.
+
+Currently `create_network` and `set_default_params` accept `max_len` from 1 to 4;
+`apply_global_connection` accepts larger values, including 7. For a seed-only
+start, create a network with one seed, add the others with `autoconnect=False`,
+then apply `complete_connection` with an explicit length and path policy.
+The [agent manual](guidance.py), available as `docs://neko/agent_manual` and
+`neko_workflow_prompt`, contains the full reference recipe and policy-comparison
+instructions. Undefined and bimodal effects can remain during inspection;
+curate them separately for Boolean export.
+
 ## Editing and curating the topology
 
 ### Add or remove nodes and interactions
 
 - `add_nodes` adds one or more genes in a single call and, by default,
-  autoconnects each new gene to any direct neighbour already in the network
-  (cheap; does not search multi-step paths). Set `autoconnect=false` to skip.
+  autoconnects resource-backed direct edges among current nodes, including the
+  new genes (cheap; no multi-step search). Set `autoconnect=false` to skip.
 - `remove_gene` removes a node and all incident edges.
 - `remove_interaction` removes only the requested directed edge.
 

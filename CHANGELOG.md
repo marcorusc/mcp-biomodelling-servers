@@ -17,6 +17,10 @@
 
 ### Changed
 
+- NeKo tool hints and the agent manual explain phosphosite seed paths followed
+  by parent-protein effects, separate PSP/PhosphoSIGNOR comparison Universes,
+  and the supported seven-edge search route through `apply_global_connection`.
+  Existing path-length limits remain unchanged.
 - Raise the supported dependency baseline to NeKo 1.11.0, BioMASS 0.15.0,
   pyMaBoSS 0.8.17, cMaBoSS 1.0.0b34, and MCP SDK 2.3.0. PhysiCell-settings
   0.6.3 and PyGraphviz 2.0.4 remain the current supported releases.

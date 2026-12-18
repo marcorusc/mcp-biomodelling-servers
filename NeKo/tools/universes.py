@@ -38,6 +38,9 @@ def create_universe(
     Use exactly one of sources, resource_file or resource_text. Provider options
     use NeKo's public loaders. The returned JSON snapshot preserves resource
     evidence and aliases and can be imported again with resource_format='json'.
+    To compare PSP with PhosphoSIGNOR, use separate Universes; configure the
+    latter with representation='phosphosite', identifiers='genesymbol', and
+    effect_scope='activity'. See the phosphosite recipe in docs://neko/agent_manual.
     """
     # Plain str above keeps the SDK from pre-decoding inline JSON into a dict.
     sess = ensure_session(session_id)

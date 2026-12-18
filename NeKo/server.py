@@ -235,7 +235,7 @@ async def create_network(
                    ctx: Context,
                    database: Optional[Database] = Field(None, description="Knowledge-base shortcut: 'omnipath' or 'signor'. Omitting both database and universe_id uses OmniPath. Mutually exclusive with universe_id."),
                    sif_file: Optional[NonEmptyString] = Field(None, description="Absolute path to an existing SIF file to bootstrap the network from. Combined with list_of_initial_genes when both are given."),
-                   max_len: int = Field(2, ge=1, le=4, description="Maximum path length used by complete_connection to bridge seed genes (1-4; larger = denser but slower)."),
+                   max_len: int = Field(2, ge=1, le=4, description="Maximum seed-connection path length (1-4 edges). For longer searches, use apply_global_connection with an explicit max_len; see the manual's seed-only recipe."),
                    path_policy: PathPolicy = Field("one_shortest", description="Path selection for complete_connection: 'one_shortest' (compact), 'all_shortest' (all equal shortest alternatives), or 'all_bounded' (all paths through max_len)."),
                    reuse_policy: ReusePolicy = Field("discovered_paths", description="Topology reuse during complete_connection: 'none', 'discovered_paths', or 'induced_subgraph'."),
                    only_signed: bool = Field(True, description="Restrict to signed (+/-) interactions only. Set False to allow unsigned interactions when network is sparse."),
@@ -252,6 +252,10 @@ async def create_network(
     Supply universe_id to mine a prepared Universe, or database for a shortcut.
     SIF import preserves the imported edges, adds requested genes separately,
     and does not run connection completion.
+    Phosphosite seeds (e.g. SHC1_Y427) are distinct from parent proteins (SHC1).
+    Build seed paths before adding parents with add_nodes(autoconnect=True);
+    including parents as seeds changes the path search. See the phosphosite
+    recipe in docs://neko/agent_manual.
     After creation, resolve bimodal interactions (edit_interactions set_effect with
     evidence, or remove_bimodal_interactions) and run analyze_connectivity()
     before exporting. Always call create_session() first.
@@ -491,9 +495,9 @@ async def create_network(
 )
 @requires_network
 def add_nodes(
-        genes: Annotated[NonEmptyStringList, Field(description="Gene symbols to add (e.g. ['TP53'] or ['EGFR', 'AKT1']).")],
+        genes: Annotated[NonEmptyStringList, Field(description="Gene or phosphosite identifiers to add (e.g. ['TP53'] or ['SHC1_Y427']).")],
         session_id: Optional[NonEmptyString] = Field(None, description="Session ID; omit to use the active/default session."),
-        autoconnect: bool = Field(True, description="After adding, connect each new gene to any direct (single-edge) neighbour already in the network. Cheap - does not search multi-step paths. Use connect_targeted_nodes() or apply_global_connection() afterwards for deeper integration."),
+        autoconnect: bool = Field(True, description="Add resource-backed direct edges among current network nodes, including new nodes. No multi-step search; may add edges beyond the intended new-node connections. False adds nodes only."),
         only_signed: Optional[bool] = Field(None, description="Override the session default and keep only signed autoconnect edges."),
         consensus: Optional[bool] = Field(None, description="Override the session default and require consensus-supported autoconnect edges."),
         sess=None, network=None) -> str:
@@ -502,6 +506,9 @@ def add_nodes(
     autoconnect uses direct-neighbour lookup only (equivalent to maxlen=1),
     which is far cheaper than complete_connection. For multi-step bridging use
     connect_targeted_nodes() or apply_global_connection() after adding nodes.
+    For terminal phosphosite effects, add parent proteins after path construction
+    with autoconnect=True and matching only_signed/consensus settings. Inspect
+    the result: autoconnect may also add other resource-backed direct edges.
     """
     added = 0
     unchanged = 0
@@ -1359,7 +1366,7 @@ def get_references(
 )
 @session_locked
 def set_default_params(
-        max_len: Optional[int] = Field(None, ge=1, le=4, description="Default maximum path length for complete_connection calls (1-4)."),
+        max_len: Optional[int] = Field(None, ge=1, le=4, description="Default maximum path length (1-4 edges). For longer searches, pass max_len explicitly to apply_global_connection; this default cannot store values above 4."),
         path_policy: Optional[PathPolicy] = Field(None, description="Default complete_connection path selection: 'one_shortest', 'all_shortest', or 'all_bounded'."),
         reuse_policy: Optional[ReusePolicy] = Field(None, description="Default complete_connection topology reuse: 'none', 'discovered_paths', or 'induced_subgraph'."),
         only_signed: Optional[bool] = Field(None, description="Default signed-only filter for complete_connection."),
@@ -1940,8 +1947,8 @@ def connect_targeted_nodes(
 @session_locked
 def apply_global_connection(
         strategy: Annotated[GlobalStrategy, Field(description="Global connection strategy.")],
-        max_len: Optional[int] = Field(None, ge=1, description="Maximum path length to search; omit to use the session default."),
-        path_policy: Optional[PathPolicy] = Field(None, description="[complete_connection] Path selection; omit to use the session default."),
+        max_len: Optional[int] = Field(None, ge=1, description="Maximum path length in edges; omit for the session default. Accepts 7 and other values above 4, unlike create_network and set_default_params."),
+        path_policy: Optional[PathPolicy] = Field(None, description="[complete_connection] one_shortest selects one shortest directed route per search; all_shortest includes equally short alternatives. Omit for the session default."),
         reuse_policy: Optional[ReusePolicy] = Field(None, description="[complete_connection] Topology reuse; omit to use the session default."),
         direction: RadialDirection = Field("OUT", description="[connect_network_radially] Growth direction ('OUT' or 'IN')."),
         strategy_mode: Optional[AtopoStrategy] = Field(None, description="[connect_as_atopo] Underlying closure strategy to run first: 'radial' or 'complete'."),
@@ -1957,6 +1964,9 @@ def apply_global_connection(
     to the declared outputs, so its cost is open-ended. Prefer
     connect_targeted_nodes() or bridge_components() to close specific gaps on
     large networks. See the cost guide in docs://neko/agent_manual.
+    For one shortest route per pair, select path_policy='one_shortest' and an
+    explicit max_len. Searches include all current nodes, including previously
+    added intermediates; compare policies from the same seed-only history state.
     """
     sess, network = _session_network(session_id)
     if network is None:
