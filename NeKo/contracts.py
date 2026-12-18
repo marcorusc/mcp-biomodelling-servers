@@ -36,6 +36,7 @@ class UniverseSource(StructuredOutputModel):
 
     provider: Literal["omnipath", "signor", "psp", "phosphosignor", "huri"]
     path: NonEmptyString | None = Field(None, description="Local SIGNOR TSV for SIGNOR or PhosphoSIGNOR.")
+    normalize_entities: bool | None = Field(None, description="SIGNOR/PhosphoSIGNOR entity normalization; defaults to NeKo's true. False retains original SIGNOR group IDs and skips entity-dictionary lookups. Use with path for local preparation; true may download missing dictionaries even with a local TSV.")
     organism: Literal["human", "mouse", "rat"] | None = Field(None, description="PSP organism; defaults to human.")
     kinase_substrate: NonEmptyString | None = Field(None, description="Optional local PSP kinase-substrate TSV.")
     regulatory_sites: NonEmptyString | None = Field(None, description="Optional local PSP regulatory-sites TSV.")
@@ -48,9 +49,9 @@ class UniverseSource(StructuredOutputModel):
     @model_validator(mode="after")
     def provider_options(self):
         allowed = {
-            "omnipath": set(), "huri": set(), "signor": {"path"},
+            "omnipath": set(), "huri": set(), "signor": {"path", "normalize_entities"},
             "psp": {"organism", "kinase_substrate", "regulatory_sites"},
-            "phosphosignor": {"path", "representation", "identifiers", "effect_scope", "include_scores", "scores"},
+            "phosphosignor": {"path", "normalize_entities", "representation", "identifiers", "effect_scope", "include_scores", "scores"},
         }
         options = self.model_dump(exclude_none=True).keys() - {"provider"}
         if unsupported := options - allowed[self.provider]:

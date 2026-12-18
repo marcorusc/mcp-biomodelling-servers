@@ -215,9 +215,46 @@ async def workflow(directory, mode):
             assert all(e["record"]["SIGNOR_ID"] == "synthetic-evidence" for e in metadata.get("evidence", [metadata]))
         activity = await call("create_universe", sources=[{"provider": "phosphosignor", "path": str(rich)}])
         assert activity["interaction_count"] == 1
-        signor = await call("create_universe", sources=[{"provider": "signor", "path": str(rich)}])
+        from neko.inputs._db import signor as signor_adapter
+
+        # A local SIGNOR TSV still needs dictionaries when normalization is on.
+        # Supply deterministic dictionaries at their I/O boundary; retain the
+        # global socket guard and never depend on a developer's warm cache.
+        dictionaries = {
+            "complexes": pd.DataFrame([{"SIGNOR ID": "SIGNOR-Cfixture", "COMPLEX NAME": "FixtureComplex", "LIST OF ENTITIES": "P00001,P00002"}]),
+            "protein_families": pd.DataFrame([{"SIGNOR ID": "SIGNOR-PFfixture", "PROT. FAMILY NAME": "FixtureFamily", "LIST OF ENTITIES": "P00001,P00002"}]),
+            "phenotypes": pd.DataFrame([{"SIGNOR ID": "SIGNOR-PHfixture", "PHENOTYPE NAME": "FixturePhenotype", "PHENOTYPE DESCRIPTION": "Offline fixture"}]),
+            "stimuli": pd.DataFrame([{"SIGNOR ID": "SIGNOR-STfixture", "STIMULUS NAME": "FixtureStimulus"}]),
+        }
+        assert not signor_adapter._cache_dir().exists()
+        with patch.object(signor_adapter, "_load_signor_entity_dictionaries", return_value=dictionaries) as dictionary_loader:
+            signor = await call("create_universe", sources=[{"provider": "signor", "path": str(rich)}])
+            dictionary_loader.assert_called_once_with()
         assert signor["interaction_count"] == 1
         assert json.loads(Path(signor["snapshot_file"]).read_text())["interactions"][0]["is_inhibition"]
+
+        # Both adapters expose the native opt-out. Non-protein IDs stay raw
+        # when false; default/true normalization still uses the dictionaries.
+        grouped = pd.read_csv(rich, sep="\t", dtype=str)
+        grouped.loc[0, ["IDA", "ENTITYA", "TYPEA"]] = ["SIGNOR-PFfixture", "FixtureFamily", "protein family"]
+        grouped_file = directory / "signor-groups.tsv"
+        grouped.to_csv(grouped_file, sep="\t", index=False)
+        for provider in ["signor", "phosphosignor"]:
+            with patch.object(signor_adapter, "_load_signor_entity_dictionaries", return_value=dictionaries) as dictionary_loader:
+                normalized = await call("create_universe", sources=[{"provider": provider, "path": str(grouped_file), "normalize_entities": True}])
+                dictionary_loader.assert_called_once_with()
+            normalized_row = json.loads(Path(normalized["snapshot_file"]).read_text())["interactions"][0]
+            assert normalized_row["source"] == "PROTEIN_FAMILY:FixtureFamily"
+            assert normalized_row["target"] == "P00002" and normalized_row["is_inhibition"]
+            with patch.object(signor_adapter, "_load_signor_entity_dictionaries", side_effect=AssertionError("Unexpected dictionary lookup")) as dictionary_loader:
+                raw = await call("create_universe", sources=[{"provider": provider, "path": str(grouped_file), "normalize_entities": False}])
+                dictionary_loader.assert_not_called()
+            raw_snapshot = json.loads(Path(raw["snapshot_file"]).read_text())
+            raw_row = raw_snapshot["interactions"][0]
+            assert raw_row["source"] == "SIGNOR-PFfixture"
+            assert raw_row["target"] == "P00002" and raw_row["is_inhibition"]
+            assert raw_snapshot["recipe"]["sources"][0]["options"]["normalize_entities"] is False
+        assert not signor_adapter._cache_dir().exists()
         combined = await call("create_universe", sources=[
             {"provider": "psp", "kinase_substrate": str(ks), "regulatory_sites": str(rs)},
             {"provider": "phosphosignor", "path": str(rich), "representation": "phosphosite", "identifiers": "genesymbol"},
