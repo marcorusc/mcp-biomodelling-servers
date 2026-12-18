@@ -193,10 +193,68 @@ async def check_integrity(directory, call, fail, reject_resource, sid):
     with patch.object(inputs, "huri", side_effect=RuntimeError("Fixture provider failed")):
         await reject_resource("provider failed", sources=[{"provider": "huri"}])
 
-    # Document NeKo's effect-label precedence, textual false parsing and
-    # complex/bimodal behavior, rather than inventing another sign convention.
+    # NeKo's table-wide effect conversion discards flag-only rows. Reject
+    # mixed columns before filtering/merging, through both MCP input routes.
+    await reject_resource("Mixed sign representations", resource_text=json.dumps({"interactions": [
+        {"source": "ID:A", "target": "ID:B", "effect": "+"},
+        {"source": "ID:C", "target": "ID:B", "is_inhibition": True}]}), resource_format="json")
+    await reject_resource("Mixed sign representations", resource_text=json.dumps({"interactions": [
+        {"source": "ID:A", "target": "ID:B", "sign": "+"},
+        {"source": "ID:C", "target": "ID:B", "inhibits": True}]}), resource_format="json",
+                          column_mapping={"sign": "effect", "inhibits": "is_inhibition"})
+    for flag in ["is_stimulation", "is_inhibition", "form_complex"]:
+        mixed = [{"source": "ID:A", "target": "ID:B", "effect": "+"},
+                 {"source": "ID:C", "target": "ID:B", flag: True}]
+        for reverse in [False, True]:
+            rows = list(reversed(mixed)) if reverse else mixed
+            for fmt, delimiter in [("json", None), ("csv", ","), ("tsv", "\t")]:
+                if fmt == "json":
+                    text = json.dumps({"interactions": rows})
+                else:
+                    stream = io.StringIO(newline="")
+                    writer = csv.DictWriter(stream, fieldnames=["source", "target", "effect", flag], delimiter=delimiter)
+                    writer.writeheader()
+                    writer.writerows(rows)
+                    text = stream.getvalue()
+                mixed_file = directory / f"mixed-signs.{fmt}"
+                mixed_file.write_text(text)
+                for source in [{"resource_text": text}, {"resource_file": str(mixed_file)}]:
+                    for merge in [False, True]:
+                        await reject_resource("Mixed sign representations", resource_format=fmt,
+                                              merge_effects=merge, filters={"only_signed": True, "exclude_nodes": ["ID:C"]}, **source)
+    for flags in [{"effect": "+", "is_stimulation": False, "is_inhibition": True},
+                  {"effect": "+", "is_inhibition": None}]:
+        await reject_resource("remove the effect column", resource_text=json.dumps({"interactions": [
+            {"source": "ID:A", "target": "ID:B", **flags}]}), resource_format="json")
+
+    # Either consistent representation keeps both signed edges and the
+    # inhibitory network edge through signed filtering and snapshot reimport.
+    for signs in [[{"effect": "+"}, {"effect": "-"}],
+                  [{"is_stimulation": True}, {"is_inhibition": True}]]:
+        data = {"interactions": [{"source": source, "target": "ID:B", **flags}
+                                 for source, flags in zip(["ID:A", "ID:C"], signs, strict=True)]}
+        universe = await prepare(data, filters={"only_signed": True})
+        assert universe["interaction_count"] == 2 and universe["unsigned_count"] == 0
+        reimport = await call("create_universe", resource_file=universe["snapshot_file"], resource_format="json", filters={"only_signed": True})
+        assert saved(reimport)["interactions"] == saved(universe)["interactions"]
+        await call("create_network", list_of_initial_genes=["ID:A", "ID:B", "ID:C"], universe_id=reimport["universe_id"], max_len=1, consensus=False, only_signed=True)
+        assert {(edge["source"], edge["target"], edge["Effect"]) for edge in session.network.edges.to_dict("records")} == {
+            ("ID:A", "ID:B", "stimulation"), ("ID:C", "ID:B", "inhibition")}
+
+    # Separate provider tables are normalized independently by NeKo, so their
+    # representations can differ without dropping the flag-only interaction.
+    for reverse in [False, True]:
+        providers = ["omnipath", "signor"] if reverse else ["signor", "omnipath"]
+        for merge in [False, True]:
+            with patch.object(inputs, "signor", return_value=SimpleNamespace(interactions=pd.DataFrame([
+                {"source": "ID:A", "target": "ID:B", "effect": "+"}]))), patch.object(inputs, "omnipath", return_value=SimpleNamespace(interactions=pd.DataFrame([
+                {"source": "ID:C", "target": "ID:B", "is_inhibition": True}]))):
+                universe = await call("create_universe", sources=[{"provider": name} for name in providers], merge_effects=merge, filters={"only_signed": True})
+            assert universe["interaction_count"] == 2 and universe["unsigned_count"] == 0
+            assert next(edge for edge in saved(universe)["interactions"] if edge["source"] == "ID:C")["is_inhibition"]
+
+    # Keep NeKo's textual false parsing and complex/bimodal behavior.
     for flags, expected in [
-        ({"effect": "+", "is_stimulation": False, "is_inhibition": True}, (True, False, False)),
         ({"effect": "false"}, (False, True, False)),
         ({"effect": ""}, (False, False, False)),
         ({"effect": "bimodal"}, (True, True, False)),

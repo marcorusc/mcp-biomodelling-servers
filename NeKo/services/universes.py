@@ -130,6 +130,16 @@ def validate_endpoints(table: pd.DataFrame) -> None:
             raise ValueError(f"{key} must map nonempty identifiers to nonempty strings.")
 
 
+def validate_sign_representation(table: pd.DataFrame) -> None:
+    """Reject ambiguous columns before NeKo's table-wide effect conversion."""
+    if "effect" in table and {"is_stimulation", "is_inhibition", "form_complex"}.intersection(table.columns):
+        raise ValueError(
+            "Mixed sign representations: use effect for the entire table, or use "
+            "is_stimulation/is_inhibition/form_complex flags and remove the effect column. "
+            "NeKo's effect conversion can overwrite explicit flags, even on rows without an effect."
+        )
+
+
 def validate_identities(frames: dict[str, pd.DataFrame]) -> dict[str, str]:
     """Resolve aliases over all original endpoints, before filtering or merging."""
     from neko.core.tools import normalize_phosphosite_identifier
@@ -272,6 +282,7 @@ def prepare_universe(
 
     for name, frame in frames.items():
         validate_endpoints(frame)
+        validate_sign_representation(frame)
         normalize_consensus(frame)
         # NeKo concatenates provider tables with missing columns. Keep integer
         # evidence out of float inference there too (e.g. sparse references).
@@ -360,6 +371,7 @@ def universe_resources(summary: NeKoUniverseSummary) -> pd.DataFrame:
         raise ValueError("Universe snapshot digest changed; recreate the Universe from trusted inputs.")
     table = read_table(content, "json")
     validate_endpoints(table)
+    validate_sign_representation(table)
     retain_identities(table, validate_identities({"snapshot": table}))
     normalize_consensus(table)
     table.attrs["database_name"] = f"Universe {summary.universe_id} (sha256:{summary.sha256})"
