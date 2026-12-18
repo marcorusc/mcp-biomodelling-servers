@@ -2,9 +2,12 @@
 
 from __future__ import annotations
 
+import csv
 import hashlib
 import io
 import json
+import os
+import tempfile
 from importlib.metadata import version
 from pathlib import Path
 from typing import Any
@@ -19,6 +22,9 @@ from ..src.structured_outputs import NeKoUniverseSummary
 
 MAX_RESOURCE_BYTES = 128 * 1024 * 1024
 SNAPSHOT_SCHEMA = "neko-universe"
+# A valid quoted evidence field can exceed csv's 128 KiB default. This only
+# raises the parser ceiling; input and serialized snapshot limits still apply.
+csv.field_size_limit(max(csv.field_size_limit(), MAX_RESOURCE_BYTES))
 
 
 def read_file(path: str) -> bytes:
@@ -37,8 +43,20 @@ def digest(content: bytes) -> str:
 
 
 def read_table(content: bytes, resource_format: str) -> pd.DataFrame:
+    text = content.decode("utf-8-sig")
     if resource_format == "json":
-        payload = json.loads(content)
+        def unique_object(pairs):
+            result = {}
+            for key, value in pairs:
+                if key in result:
+                    raise ValueError(f"Duplicate JSON object key: {key[:80]!r}.")
+                result[key] = value
+            return result
+
+        def reject_constant(_):
+            raise ValueError("JSON values must be finite; NaN and Infinity are not supported.")
+
+        payload = json.loads(text, object_pairs_hook=unique_object, parse_constant=reject_constant)
         if not isinstance(payload, dict) or not isinstance(payload.get("interactions"), list):
             raise ValueError("JSON requires an interactions array and optional attributes object.")
         if "schema" in payload and (
@@ -49,13 +67,50 @@ def read_table(content: bytes, resource_format: str) -> pd.DataFrame:
         if not isinstance(attributes, dict):
             raise ValueError("Universe attributes must be a JSON object.")
         columns = payload.get("columns")
-        if columns is not None and (not isinstance(columns, list) or not all(isinstance(c, str) for c in columns)):
-            raise ValueError("Universe columns must be an array of column names.")
-        table = pd.DataFrame(payload["interactions"], columns=columns)
+        if "columns" in payload:
+            if not isinstance(columns, list) or not all(isinstance(c, str) and c.strip() for c in columns):
+                raise ValueError("Universe columns must be an array of nonempty column names.")
+            if len(columns) != len(set(columns)):
+                raise ValueError("Universe columns must be unique.")
+        declared = set(columns) if columns is not None else None
+        for index, row in enumerate(payload["interactions"], 1):
+            if not isinstance(row, dict):
+                raise ValueError(f"JSON interaction record {index} must be an object.")
+            if declared is not None and (extra := row.keys() - declared):
+                key = sorted(extra)[0]
+                raise ValueError(f"JSON interaction record {index} contains undeclared column {key[:80]!r}.")
+        # Object dtype avoids float inference rounding large numeric references
+        # when a different record omits that optional column.
+        table = pd.DataFrame(payload["interactions"], columns=columns, dtype=object)
         table.attrs = attributes
         return table
-    # Preserve accession strings, reference identifiers and explicit sign labels.
-    return pd.read_csv(io.BytesIO(content), sep="\t" if resource_format == "tsv" else ",", dtype=str, keep_default_na=False)
+    if resource_format not in {"csv", "tsv"}:
+        raise ValueError("Resource format must be csv, tsv or json.")
+    reader = csv.reader(io.StringIO(text, newline=""), delimiter="\t" if resource_format == "tsv" else ",", strict=True)
+    header = None
+    rows = []
+    record = 0
+    try:
+        for row in reader:
+            if not row:  # Ignore blank records, but preserve explicit empty fields.
+                continue
+            if header is None:
+                header = row
+                if any(not name.strip() for name in header):
+                    raise ValueError("Resource header column names must be nonempty.")
+                if len(header) != len(set(header)):
+                    raise ValueError("Resource header column names must be unique.")
+                continue
+            record += 1
+            if len(row) != len(header):
+                raise ValueError(f"Resource record {record} has {len(row)} fields; expected {len(header)}.")
+            rows.append(row)
+    except csv.Error as exc:
+        raise ValueError(f"Invalid quoting in resource record {record + 1}.") from exc
+    if header is None:
+        raise ValueError("Resource table requires a header.")
+    # One authoritative parse preserves identifiers, quotes and evidence text.
+    return pd.DataFrame(rows, columns=header, dtype=object)
 
 
 def validate_endpoints(table: pd.DataFrame) -> None:
@@ -73,6 +128,96 @@ def validate_endpoints(table: pd.DataFrame) -> None:
             for pair in mapping.items() for item in pair
         ):
             raise ValueError(f"{key} must map nonempty identifiers to nonempty strings.")
+
+
+def validate_identities(frames: dict[str, pd.DataFrame]) -> dict[str, str]:
+    """Resolve aliases over all original endpoints, before filtering or merging."""
+    from neko.core.tools import normalize_phosphosite_identifier
+
+    endpoints = set().union(*(set(frame["source"]) | set(frame["target"]) for frame in frames.values()))
+    aliases: dict[str, str] = {}
+    for frame in frames.values():
+        for alias, target in frame.attrs.get("node_aliases", {}).items():
+            if alias in aliases and aliases[alias] != target:
+                raise ValueError(f"Conflicting resource aliases in node_aliases: {alias[:80]!r}.")
+            if alias in endpoints and alias != target:
+                raise ValueError(f"node_aliases redirects canonical endpoint {alias[:80]!r}.")
+            aliases[alias] = target
+    resolved: dict[str, str] = {}
+    for alias in aliases:
+        trail: set[str] = set()
+        target = alias
+        while target in aliases and aliases[target] != target and target not in resolved:
+            if target in trail:
+                raise ValueError(f"node_aliases contains a cycle at {target[:80]!r}.")
+            trail.add(target)
+            target = aliases[target]
+        target = resolved.get(target, target)
+        if target not in endpoints:
+            raise ValueError(f"node_aliases target is not a canonical endpoint for {alias[:80]!r}.")
+        resolved[alias] = target
+        resolved.update(dict.fromkeys(trail, target))
+    for alias, target in list(resolved.items()):
+        normalized = normalize_phosphosite_identifier(alias)
+        if normalized is not None:
+            if (normalized in endpoints and normalized != target) or resolved.get(normalized, target) != target:
+                raise ValueError(f"node_aliases conflicts with normalized phosphosite {alias[:80]!r}.")
+            resolved[normalized] = target
+    for endpoint in endpoints:
+        normalized = normalize_phosphosite_identifier(endpoint)
+        if normalized is None:
+            continue
+        if (normalized in endpoints and normalized != endpoint) or resolved.get(normalized, endpoint) != endpoint:
+            raise ValueError(f"Ambiguous normalized phosphosite endpoint {endpoint[:80]!r}.")
+        resolved[normalized] = endpoint
+    return resolved
+
+
+def retain_identities(table: pd.DataFrame, aliases: dict[str, str]) -> None:
+    """Keep only usable mappings; alias targets need labels for NeKo's resolver."""
+    endpoints = set(table["source"]) | set(table["target"])
+    labels = table.attrs.get("node_labels", {})
+    kept = {alias: target for alias, target in aliases.items() if target in endpoints}
+    targets = set(kept.values())
+    table.attrs["node_aliases"] = kept
+    table.attrs["node_labels"] = {
+        endpoint: labels.get(endpoint, endpoint)
+        for endpoint in endpoints if endpoint in labels or endpoint in targets
+    }
+
+
+def normalize_consensus(table: pd.DataFrame) -> None:
+    """Use NeKo's Boolean normalization for its otherwise unparsed consensus flags."""
+    from neko.inputs import Universe
+
+    columns = [name for name in ("consensus_direction", "consensus_stimulation", "consensus_inhibition") if name in table]
+    if not columns:
+        return
+    # The public loader normalizes its three sign flags but leaves consensus
+    # values unchanged. Route these through the same parser, without effect
+    # labels that could override them (e.g. the string 'false' must be False).
+    mapping = dict(zip(columns, ["is_stimulation", "is_inhibition", "form_complex"], strict=False))
+    flags = table[["source", "target", *columns]].rename(columns=mapping)
+    flags.attrs = {}
+    try:
+        normalized = Universe(flags).interactions
+    except ValueError as exc:
+        raise ValueError(f"Invalid Boolean value in consensus fields: {', '.join(columns)}.") from exc
+    for column, flag in mapping.items():
+        table[column] = normalized[flag].to_numpy()
+
+
+def write_snapshot(path: Path, content: bytes) -> None:
+    """Publish complete bytes exclusively; an interrupted write leaves no snapshot."""
+    temporary = None
+    try:
+        with tempfile.NamedTemporaryFile(dir=path.parent, prefix=f".{path.stem}.", suffix=".tmp", delete=False) as stream:
+            temporary = Path(stream.name)
+            stream.write(content)
+        os.link(temporary, path)  # Atomic and fails if the final name already exists.
+    finally:
+        if temporary is not None:
+            temporary.unlink(missing_ok=True)
 
 
 def prepare_universe(
@@ -125,16 +270,27 @@ def prepare_universe(
         frames["external"] = frame
         source_records.append({"provider": "external", "path": resource_file, "sha256": digest(content), "format": resource_format})
 
-    for frame in frames.values():
+    for name, frame in frames.items():
         validate_endpoints(frame)
+        normalize_consensus(frame)
+        # NeKo concatenates provider tables with missing columns. Keep integer
+        # evidence out of float inference there too (e.g. sparse references).
+        integers = {column: object for column in frame if pd.api.types.is_integer_dtype(frame[column].dtype)}
+        if integers:
+            frames[name] = frame.astype(integers)
+    # Validate against the combined, unfiltered endpoint set. Aggregation and
+    # filters must never hide a collision or leave aliases with stale targets.
+    aliases = validate_identities(frames)
     universe = Universe(frames, merge_effects=merge_effects, name="Prepared Universe")
     table = universe.interactions
     validate_endpoints(table)
-    aliases = table.attrs.get("node_aliases", {})
+    validate_identities({"combined": table})
     endpoints = set(table["source"]) | set(table["target"])
 
     def resolve(names):
-        resolved = {name if name in endpoints else aliases.get(name, name) for name in names}
+        from neko.core.tools import normalize_phosphosite_identifier
+
+        resolved = {aliases.get(name, aliases.get(normalize_phosphosite_identifier(name), name)) for name in names}
         if resolved - endpoints:
             raise ValueError("A Universe node filter contains unknown identifiers or aliases.")
         return resolved
@@ -150,6 +306,8 @@ def prepare_universe(
         excluded = resolve(filters.exclude_nodes)
         mask &= ~table["source"].isin(excluded) & ~table["target"].isin(excluded)
     table = table.loc[mask].copy()
+    retain_identities(table, aliases)
+    table.attrs.pop("mcp_universe", None)  # Never inherit a caller's server identity.
     # Count conflicting directed pairs even when resource rows stay unmerged.
     signs = table.groupby(["source", "target"])[["is_stimulation", "is_inhibition"]].any()
     unsigned = int((~known_effect.loc[mask]).sum())
@@ -160,7 +318,11 @@ def prepare_universe(
     if unsigned:
         warnings.append("Unsigned interactions are present; network only_signed=True excludes them.")
     if conflicts:
-        warnings.append("Opposing signs are present; resolve bimodal interactions before Boolean export.")
+        warnings.append(
+            "Opposing signs are present; resolve bimodal interactions before Boolean export."
+            if merge_effects else
+            "Opposing rows are present; use merge_effects=True to avoid NeKo's first-row sign choice."
+        )
 
     universe_id = str(uuid4())
     table.attrs["database_name"] = f"Universe {universe_id}"
@@ -179,9 +341,7 @@ def prepare_universe(
     if directory.is_symlink():
         raise ValueError("Symlinked Universe directories are not supported.")
     path = safe_artifact_path(directory, f"{universe_id}.json")
-    # Unique IDs and exclusive creation keep prior Universes unchanged.
-    with path.open("xb") as stream:
-        stream.write(content)
+    write_snapshot(path, content)
     return NeKoUniverseSummary(
         server="NeKo", session_id=session_id, universe_id=universe_id,
         node_count=len(set(table["source"]) | set(table["target"])),
@@ -199,6 +359,9 @@ def universe_resources(summary: NeKoUniverseSummary) -> pd.DataFrame:
     if digest(content) != summary.sha256:
         raise ValueError("Universe snapshot digest changed; recreate the Universe from trusted inputs.")
     table = read_table(content, "json")
+    validate_endpoints(table)
+    retain_identities(table, validate_identities({"snapshot": table}))
+    normalize_consensus(table)
     table.attrs["database_name"] = f"Universe {summary.universe_id} (sha256:{summary.sha256})"
     table.attrs["mcp_universe"] = {
         "universe_id": summary.universe_id, "sha256": summary.sha256,

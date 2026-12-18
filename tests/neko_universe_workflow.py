@@ -75,6 +75,57 @@ async def workflow(directory, mode):
         assert state["universe_id"] == base["universe_id"]
         assert base["sha256"] in state["database_name"]
         before = copy.deepcopy(network.history_dict())
+        # Review regressions must fail without publishing a snapshot or changing
+        # the existing network, its history, or the selected Universe.
+        async def reject_resource(message, **kwargs):
+            session = session_manager.get_session(sid)
+            registered = dict(session.universes)
+            files = {path: path.read_bytes() for path in directory.rglob("universes/*") if path.is_file()}
+            active = session.network
+            history = copy.deepcopy(active.history_dict())
+            identity = session.network_universe_id
+            await fail("create_universe", message, **kwargs)
+            assert session.universes == registered
+            assert {path: path.read_bytes() for path in directory.rglob("universes/*") if path.is_file()} == files
+            assert session.network is active and active.history_dict() == history
+            assert session.network_universe_id == identity
+            assert hashlib.sha256(snapshot.read_bytes()).hexdigest() == base["sha256"]
+
+        ambiguous = {
+            "interactions": [{"source": "ID:A", "target": "ID:B", "effect": "+"},
+                             {"source": "ID:C", "target": "ID:B", "effect": "-"}],
+            "attributes": {"node_labels": {"ID:A": "A", "ID:B": "B", "ID:C": "C"},
+                           "node_aliases": {"ID:A": "ID:C"}},
+        }
+        for selected in [None, {"include_nodes": ["ID:A", "ID:B"]}, {"exclude_nodes": ["ID:C"]}]:
+            await reject_resource("node_aliases", resource_text=json.dumps(ambiguous), resource_format="json", filters=selected)
+        for fmt, delimiter in [("csv", ","), ("tsv", "\t")]:
+            malformed = [
+                (delimiter.join(["source", "target", "effect", "effect"]) + "\n" + delimiter.join(["ID:A", "ID:B", "+", "-"]), "unique"),
+                (delimiter.join(["source", "source", "effect"]) + "\n" + delimiter.join(["ID:A", "ID:B", "+"]), "unique"),
+            ]
+            header = delimiter.join(["source", "target", "effect"]) + "\n"
+            good = delimiter.join(["ID:A", "ID:B", "+"]) + "\n"
+            for row in [["ID:A", "ID:B"], ["ID:A", "ID:B", "+", "-"]]:
+                for prefix in ["", good]:
+                    malformed.append((header + prefix + delimiter.join(row), "record"))
+            malformed.append((header + delimiter.join(["ID:A", "ID:B", '"unterminated']), "record"))
+            for index, (text, error) in enumerate(malformed):
+                await reject_resource(error, resource_text=text, resource_format=fmt)
+                invalid_file = directory / f"invalid-{index}.{fmt}"
+                invalid_file.write_text(text)
+                await reject_resource(error, resource_file=str(invalid_file), resource_format=fmt)
+        for signed_only in [False, True]:
+            await reject_resource("record 1", resource_text=json.dumps({"columns": ["source", "target"], "interactions": [{"source": "ID:A", "target": "ID:B", "effect": "+"}]}), resource_format="json", filters={"only_signed": signed_only})
+
+        from tests.neko_universe_integrity import check_integrity
+
+        await check_integrity(directory, call, fail, reject_resource, sid)
+        # Restore the baseline for the remaining original workflow checks.
+        await call("create_network", list_of_initial_genes=["A", "C"], universe_id=base["universe_id"], max_len=2, consensus=False)
+        network = session_manager.get_session(sid).network
+        before = copy.deepcopy(network.history_dict())
+
         await fail("create_network", "not both", list_of_initial_genes=["A"], database="signor", universe_id=base["universe_id"])
         await fail("create_network", "Unknown Universe", list_of_initial_genes=["A"], universe_id="missing")
         await fail("create_universe", "exactly one", resource_text="source\ttarget\nA\tB", sources=[{"provider": "signor"}])
@@ -164,11 +215,29 @@ async def workflow(directory, mode):
             assert all(e["record"]["SIGNOR_ID"] == "synthetic-evidence" for e in metadata.get("evidence", [metadata]))
         activity = await call("create_universe", sources=[{"provider": "phosphosignor", "path": str(rich)}])
         assert activity["interaction_count"] == 1
+        signor = await call("create_universe", sources=[{"provider": "signor", "path": str(rich)}])
+        assert signor["interaction_count"] == 1
+        assert json.loads(Path(signor["snapshot_file"]).read_text())["interactions"][0]["is_inhibition"]
         combined = await call("create_universe", sources=[
             {"provider": "psp", "kinase_substrate": str(ks), "regulatory_sites": str(rs)},
             {"provider": "phosphosignor", "path": str(rich), "representation": "phosphosite", "identifiers": "genesymbol"},
         ], merge_effects=True)
         assert combined["interaction_count"] == 2 and combined["conflicting_count"] == 1
+
+        # HuRI is undirected and generally unsigned; the native loader expands
+        # reciprocal edges and the normal signed-only default excludes them.
+        huri = inputs.Universe(pd.DataFrame([{"source": "ID:A", "target": "ID:B"}]), directed=False)
+        with patch.object(inputs, "huri", return_value=huri):
+            undirected = await call("create_universe", sources=[{"provider": "huri"}])
+        assert undirected["interaction_count"] == 2 and undirected["unsigned_count"] == 2
+        await call("create_network", list_of_initial_genes=["A", "B"], universe_id=undirected["universe_id"], max_len=1, consensus=False)
+        assert session_manager.get_session(sid).network.edges.empty
+        await call("create_network", list_of_initial_genes=["A", "B"], universe_id=undirected["universe_id"], max_len=1, only_signed=False, consensus=False)
+        assert len(session_manager.get_session(sid).network.edges) == 2
+
+        from tests.neko_universe_integrity import check_network_identity
+
+        await check_network_identity(call, sid)
 
         large = await call("create_universe", resource_text="source\ttarget\teffect\n" + "".join(f"N{i}\tN{i + 1}\t+\n" for i in range(5000)))
         large_summary = await call("inspect_universe", universe_id=large["universe_id"])
@@ -187,6 +256,10 @@ async def workflow(directory, mode):
         assert (await call("inspect_universe", universe_id=base["universe_id"]))["sha256"] == base["sha256"]
         await call("clean_generated_files")
         assert snapshot.is_file()
+
+        from tests.neko_universe_lifecycle import check_lifecycle
+
+        await check_lifecycle(client, call)
 
 
 if __name__ == "__main__":
