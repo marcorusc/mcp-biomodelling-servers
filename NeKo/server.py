@@ -87,6 +87,7 @@ from .contracts import (
 from .guidance import NEKO_AGENT_MANUAL, NEKO_SERVER_INSTRUCTIONS
 from .services.exporting import export_sanitized_bnet
 from .services.nekomata_imports import DeferredAttribute
+from .services.universes import universe_resources
 from .services.provenance import export_provenance, export_history
 from .services.network_analysis import (
     edge_degrees as _edge_degrees,
@@ -131,6 +132,7 @@ from .src.structured_outputs import (
 from .tools.analysis import analyze_connectivity, analyze_gene_set
 from .tools.curation import edit_interactions
 from .tools.handoff_bundle import export_handoff_bundle  # noqa: F401
+from .tools.universes import create_universe, inspect_universe
 from .tools.guidance import (
     neko_agent_manual_resource,
     neko_workflow_prompt,
@@ -172,7 +174,9 @@ __all__ = [
     "analyze_connectivity",
     "analyze_gene_set",
     "compare_network_states",
+    "create_universe",
     "edit_interactions",
+    "inspect_universe",
     "list_network_history",
     "mcp",
     "navigate_network_history",
@@ -229,9 +233,9 @@ def _network_history_state_id(network) -> int | None:
 async def create_network(
                    list_of_initial_genes: Annotated[List[NonEmptyString], Field(description="Gene symbols to seed the network (e.g. ['TP53', 'MYC', 'CASP3']). Can be empty if sif_file or sif_text is provided.")],
                    ctx: Context,
-                   database: Database = Field("omnipath", description="Knowledge-base to query. 'omnipath' (default) or 'signor'."),
+                   database: Optional[Database] = Field(None, description="Knowledge-base shortcut: 'omnipath' or 'signor'. Omitting both database and universe_id uses OmniPath. Mutually exclusive with universe_id."),
                    sif_file: Optional[NonEmptyString] = Field(None, description="Absolute path to an existing SIF file to bootstrap the network from. Combined with list_of_initial_genes when both are given."),
-                   max_len: int = Field(2, ge=1, le=4, description="Maximum path length used by complete_connection to bridge seed genes (1-4; larger = denser but slower)."),
+                   max_len: int = Field(2, ge=1, le=4, description="Maximum seed-connection path length (1-4 edges). For longer searches, use apply_global_connection with an explicit max_len; see the manual's seed-only recipe."),
                    path_policy: PathPolicy = Field("one_shortest", description="Path selection for complete_connection: 'one_shortest' (compact), 'all_shortest' (all equal shortest alternatives), or 'all_bounded' (all paths through max_len)."),
                    reuse_policy: ReusePolicy = Field("discovered_paths", description="Topology reuse during complete_connection: 'none', 'discovered_paths', or 'induced_subgraph'."),
                    only_signed: bool = Field(True, description="Restrict to signed (+/-) interactions only. Set False to allow unsigned interactions when network is sparse."),
@@ -240,12 +244,18 @@ async def create_network(
                    verbosity: NormalizedVerbosity = Field(DEFAULT_VERBOSITY, description="Output detail level: 'summary' (default, token-frugal), 'preview' (truncated tables), 'full'."),
                    parent_manifest: Annotated[NonEmptyString | None, Field(description="Path to a verified source-lineage sidecar or supported typed parent manifest; records provenance, not approval.")] = None,
                    derived_from: Annotated[NonEmptyString | None, Field(description="Exact original artifact path recorded by parent_manifest, required for an edited derivative.")] = None,
-                   sif_text: Annotated[str | None, Field(min_length=1, max_length=MAX_INLINE_SOURCE_CHARS, pattern=r"\S", description="Complete SIF file content, for callers whose files this server cannot read. Use instead of sif_file; it is stored verbatim in the session artifact directory.")] = None) -> str:
+                   sif_text: Annotated[str | None, Field(min_length=1, max_length=MAX_INLINE_SOURCE_CHARS, pattern=r"\S", description="Complete SIF file content, for callers whose files this server cannot read. Use instead of sif_file; it is stored verbatim in the session artifact directory.")] = None,
+                   universe_id: Annotated[NonEmptyString | None, Field(description="Prepared Universe in this session. Use instead of database; later connection tools mine this fixed resource snapshot.")] = None) -> str:
     """Build a NeKo gene regulatory network from seed genes and/or a SIF file.
 
     Seed construction calls complete_connection to bridge genes via the database.
+    Supply universe_id to mine a prepared Universe, or database for a shortcut.
     SIF import preserves the imported edges, adds requested genes separately,
     and does not run connection completion.
+    Phosphosite seeds (e.g. SHC1_Y427) are distinct from parent proteins (SHC1).
+    Build seed paths before adding parents with add_nodes(autoconnect=True);
+    including parents as seeds changes the path search. See the phosphosite
+    recipe in docs://neko/agent_manual.
     After creation, resolve bimodal interactions (edit_interactions set_effect with
     evidence, or remove_bimodal_interactions) and run analyze_connectivity()
     before exporting. Always call create_session() first.
@@ -255,6 +265,11 @@ async def create_network(
     name the original artifact path as derived_from. Neither implies approval.
     """
     verbosity = normalize_verbosity(verbosity)
+    if universe_id is not None and database is not None:
+        raise ValueError("Supply universe_id or database, not both.")
+    if universe_id is not None:
+        session_id = ensure_session(session_id).session_id
+    database = database or "omnipath"
     if database not in ["omnipath", "signor"]:
         raise ValueError("Unsupported database. Use `omnipath` or `signor`.")
     if sif_text is not None:
@@ -286,6 +301,13 @@ async def create_network(
     await ctx.report_progress(0, 4)
 
     def load_resources():
+        if universe_id is not None:
+            with session_manager.session_scope(session_id) as sess:
+                try:
+                    summary = sess.universes[universe_id]
+                except KeyError as exc:
+                    raise ValueError("Unknown Universe in this session. Call create_universe first.") from exc
+                return universe_resources(summary)
         if database == "signor":
             logger.info("Downloading SIGNOR database")
             signor_res = signor()
@@ -295,6 +317,10 @@ async def create_network(
         return "omnipath"
 
     resources = await anyio.to_thread.run_sync(load_resources)
+    database_name = (
+        resources.attrs["database_name"] if universe_id is not None
+        else database.upper() if database == "signor" else "OmniPath"
+    )
     await ctx.report_progress(1, 4)
 
     def build_network_locked() -> str:
@@ -313,7 +339,7 @@ async def create_network(
                     new_network = Network(
                         sif_file=sif_file,
                         resources=resources,
-                        **({"database_name": database.upper() if database == "signor" else "OmniPath"}
+                        **({"database_name": database_name}
                            if hasattr(Network, "history_dict") else {}),
                     )
                 except Exception as e:
@@ -338,7 +364,7 @@ async def create_network(
                 new_network = Network(
                     list_of_initial_genes,
                     resources=resources,
-                    **({"database_name": database.upper() if database == "signor" else "OmniPath"}
+                    **({"database_name": database_name}
                        if hasattr(Network, "history_dict") else {}),
                 )
                 logger.info(
@@ -388,6 +414,7 @@ async def create_network(
 
             # Publish only after construction and validation have succeeded.
             sess.set_network(new_network, edges_df=df_edges)
+            sess.network_universe_id = universe_id
             sess.source_import = source_import
             if source_import is not None:
                 sess.import_history.append(source_import)
@@ -405,7 +432,7 @@ async def create_network(
                 )
                 return operation_summary + format_empty_network_response(
                     list_of_initial_genes,
-                    database,
+                    database_name,
                     max_len,
                     only_signed,
                 )
@@ -450,7 +477,7 @@ async def create_network(
                     "Full preview (first 100 interactions):\n" + preview_md
                 )
                 lines.append(
-                    f"Parameters: database={database} max_len={max_len} "
+                    f"Parameters: database={database_name} max_len={max_len} "
                     f"path_policy={path_policy} reuse_policy={reuse_policy} "
                     f"only_signed={only_signed} "
                     f"consensus={consensus}"
@@ -468,9 +495,9 @@ async def create_network(
 )
 @requires_network
 def add_nodes(
-        genes: Annotated[NonEmptyStringList, Field(description="Gene symbols to add (e.g. ['TP53'] or ['EGFR', 'AKT1']).")],
+        genes: Annotated[NonEmptyStringList, Field(description="Gene or phosphosite identifiers to add (e.g. ['TP53'] or ['SHC1_Y427']).")],
         session_id: Optional[NonEmptyString] = Field(None, description="Session ID; omit to use the active/default session."),
-        autoconnect: bool = Field(True, description="After adding, connect each new gene to any direct (single-edge) neighbour already in the network. Cheap - does not search multi-step paths. Use connect_targeted_nodes() or apply_global_connection() afterwards for deeper integration."),
+        autoconnect: bool = Field(True, description="Add resource-backed direct edges among current network nodes, including new nodes. No multi-step search; may add edges beyond the intended new-node connections. False adds nodes only."),
         only_signed: Optional[bool] = Field(None, description="Override the session default and keep only signed autoconnect edges."),
         consensus: Optional[bool] = Field(None, description="Override the session default and require consensus-supported autoconnect edges."),
         sess=None, network=None) -> str:
@@ -479,6 +506,9 @@ def add_nodes(
     autoconnect uses direct-neighbour lookup only (equivalent to maxlen=1),
     which is far cheaper than complete_connection. For multi-step bridging use
     connect_targeted_nodes() or apply_global_connection() after adding nodes.
+    For terminal phosphosite effects, add parent proteins after path construction
+    with autoconnect=True and matching only_signed/consensus settings. Inspect
+    the result: autoconnect may also add other resource-backed direct edges.
     """
     added = 0
     unchanged = 0
@@ -1336,7 +1366,7 @@ def get_references(
 )
 @session_locked
 def set_default_params(
-        max_len: Optional[int] = Field(None, ge=1, le=4, description="Default maximum path length for complete_connection calls (1-4)."),
+        max_len: Optional[int] = Field(None, ge=1, le=4, description="Default maximum path length (1-4 edges). For longer searches, pass max_len explicitly to apply_global_connection; this default cannot store values above 4."),
         path_policy: Optional[PathPolicy] = Field(None, description="Default complete_connection path selection: 'one_shortest', 'all_shortest', or 'all_bounded'."),
         reuse_policy: Optional[ReusePolicy] = Field(None, description="Default complete_connection topology reuse: 'none', 'discovered_paths', or 'induced_subgraph'."),
         only_signed: Optional[bool] = Field(None, description="Default signed-only filter for complete_connection."),
@@ -1631,6 +1661,7 @@ def status(
         database_name=getattr(network, "database_name", None),
         node_count=len(network.nodes),
         interaction_count=edges,
+        universe_id=sess.network_universe_id,
     )
     text = (
         f"Session {sess.session_id}: "
@@ -1916,8 +1947,8 @@ def connect_targeted_nodes(
 @session_locked
 def apply_global_connection(
         strategy: Annotated[GlobalStrategy, Field(description="Global connection strategy.")],
-        max_len: Optional[int] = Field(None, ge=1, description="Maximum path length to search; omit to use the session default."),
-        path_policy: Optional[PathPolicy] = Field(None, description="[complete_connection] Path selection; omit to use the session default."),
+        max_len: Optional[int] = Field(None, ge=1, description="Maximum path length in edges; omit for the session default. Accepts 7 and other values above 4, unlike create_network and set_default_params."),
+        path_policy: Optional[PathPolicy] = Field(None, description="[complete_connection] one_shortest selects one shortest directed route per search; all_shortest includes equally short alternatives. Omit for the session default."),
         reuse_policy: Optional[ReusePolicy] = Field(None, description="[complete_connection] Topology reuse; omit to use the session default."),
         direction: RadialDirection = Field("OUT", description="[connect_network_radially] Growth direction ('OUT' or 'IN')."),
         strategy_mode: Optional[AtopoStrategy] = Field(None, description="[connect_as_atopo] Underlying closure strategy to run first: 'radial' or 'complete'."),
@@ -1933,6 +1964,9 @@ def apply_global_connection(
     to the declared outputs, so its cost is open-ended. Prefer
     connect_targeted_nodes() or bridge_components() to close specific gaps on
     large networks. See the cost guide in docs://neko/agent_manual.
+    For one shortest route per pair, select path_policy='one_shortest' and an
+    explicit max_len. Searches include all current nodes, including previously
+    added intermediates; compare policies from the same seed-only history state.
     """
     sess, network = _session_network(session_id)
     if network is None:

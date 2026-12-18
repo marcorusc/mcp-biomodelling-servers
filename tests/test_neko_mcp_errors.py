@@ -2132,6 +2132,7 @@ def test_all_neko_tools_publish_safety_annotations() -> None:
     tools = {tool.name: tool for tool in listed_tools.tools}
 
     read_only_closed = {
+        "inspect_universe",
         "export_handoff_bundle",
         "list_genes_and_interactions",
         "find_paths",
@@ -2159,6 +2160,7 @@ def test_all_neko_tools_publish_safety_annotations() -> None:
         "navigate_network_history",
     }
     non_idempotent_open = {
+        "create_universe",
         "add_nodes",
         "bridge_components",
         "connect_targeted_nodes",
@@ -2215,7 +2217,11 @@ def test_neko_tool_schemas_publish_stable_enums_and_bounds() -> None:
     tools = {tool.name: tool for tool in listed_tools.tools}
 
     create_schema = tools["create_network"].input_schema["properties"]
-    assert create_schema["database"]["enum"] == ["omnipath", "signor"]
+    assert create_schema["database"]["anyOf"] == [
+        {"enum": ["omnipath", "signor"], "type": "string"},
+        {"type": "null"},
+    ]
+    assert create_schema["database"]["default"] is None
     assert create_schema["path_policy"]["enum"] == [
         "one_shortest",
         "all_shortest",

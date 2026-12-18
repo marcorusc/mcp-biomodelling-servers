@@ -56,6 +56,24 @@ class NeKoNetworkStatusResult(NeKoScientificResult):
     network_id: str | None = None
     state_id: int | None = None
     database_name: str | None = None
+    universe_id: str | None = Field(default=None, exclude_if=lambda v: v is None)
+
+
+class NeKoUniverseSummary(NeKoScientificResult):
+    """Bounded Universe dimensions and provenance; never contains table rows."""
+
+    universe_id: str
+    node_count: int = Field(ge=0)
+    interaction_count: int = Field(ge=0)
+    unsigned_count: int = Field(ge=0)
+    conflicting_count: int = Field(ge=0)
+    source_names: list[str]
+    only_signed: bool
+    merge_effects: bool
+    filtered: bool
+    snapshot_file: str
+    sha256: str
+    warnings: list[str] = Field(default_factory=list, max_length=3)
 
 
 class NeKoNetworkInventoryResult(NeKoScientificResult):

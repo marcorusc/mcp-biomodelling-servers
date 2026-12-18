@@ -22,6 +22,12 @@ mechanistic and systems-biology modelling:
 All four servers use MCP over stdio and are distributed together as
 `mcp-biomodelling-servers`.
 
+NeKo supports reusable interaction Universes from built-in providers (including
+PSP and PhosphoSIGNOR) or external TSV, CSV and JSON tables. Prepare resources
+with `create_universe`, inspect their dimensions with `inspect_universe`, then
+pass `universe_id` to `create_network`. See the
+[NeKo manual](NeKo/README.md#prepared-universes) for examples.
+
 ## Publication
 
 For more details, please check the related article:
