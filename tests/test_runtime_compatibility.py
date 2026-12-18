@@ -347,7 +347,7 @@ def test_biomass_runtime_exposes_construction_and_graph_interfaces() -> None:
         from biomass import Text2Model, create_model
         from biomass.dynamics.solver import solve_ode
 
-        assert version("biomass").startswith("0.14.")
+        assert version("biomass").startswith("0.15.")
         assert callable(Text2Model.convert)
         assert callable(create_model)
         assert callable(solve_ode)

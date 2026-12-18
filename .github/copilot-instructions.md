@@ -37,7 +37,7 @@ mcp = MCPServer(
 ```
 
 Do not reintroduce `FastMCP`, deprecated MCP APIs, or an MCP 1.x dependency.
-The project requires `mcp>=2,<3`, and MCP deprecation warnings fail the test
+The project requires `mcp>=2.3,<3`, and MCP deprecation warnings fail the test
 suite.
 
 Each server publishes:
@@ -261,13 +261,13 @@ lanes.
 
 Important declared ranges include:
 
-- `mcp>=2,<3`;
+- `mcp>=2.3,<3`;
 - `pydantic>=2.12`;
 - `pandas>=2.2,<4`;
-- `nekomata>=1.10.2,<2`;
-- `maboss>=0.8.15,<0.9` and `cmaboss>=1.0.0b32,<2`;
+- `nekomata>=1.11.0,<2`;
+- `maboss>=0.8.17,<0.9` and `cmaboss>=1.0.0b34,<2`;
 - `physicell-settings>=0.6.3,<0.7`;
-- `biomass[graph]>=0.14.0,<0.15` and `pygraphviz>=2.0.4,<3`.
+- `biomass[graph]>=0.15.0,<0.16` and `pygraphviz>=2.0.4,<3`.
 
 `requests` and `tabulate` are direct runtime dependencies. Do not reintroduce
 the removed direct `paramiko`, `fastmcp`, or old PyPath dependency assumptions.

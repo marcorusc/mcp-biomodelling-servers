@@ -1,7 +1,7 @@
 # BioMASS ODE Model Builder
 
 A stateful MCP server for evidence-backed ODE construction using
-[BioMASS 0.14](https://biomass-core.readthedocs.io/en/latest/) and Text2Model.
+[BioMASS 0.15](https://biomass-core.readthedocs.io/en/latest/) and Text2Model.
 It supports model inspection, graph visualization, export, and bounded
 exploratory simulation. The calling agent reads literature and proposes
 mechanisms. Calibration and sensitivity analysis are outside v1.
@@ -169,7 +169,8 @@ Before writing reactions, agents should read these offline MCP resources:
 
 These references ship with the server and are linked from its initialization
 instructions, agent manual, workflow prompt, and authoring tool descriptions.
-They document the supported BioMASS 0.14 subset. A separate skill is not required.
+They document the supported BioMASS 0.15 subset using Text2Model's default
+`match` engine. A separate skill is not required.
 The syntax examples are converted in tests; the complete example workflows are
 also generated and simulated. Signed edges do not automatically determine
 mechanisms, kinetic laws, or one reaction per edge.
@@ -201,7 +202,8 @@ Exports include generated Python, original text, numerical configuration,
 evidence, assumptions, coverage, version metadata, graphs, and saved runs.
 Extract the ZIP and run `python run_simulation.py` to list saved scenarios, then
 `python run_simulation.py simulate_<run_id>` to reproduce one. The script uses
-the recorded actual numerical conditions. `requirements.txt` pins BioMASS 0.14.0.
+the recorded actual numerical conditions. `requirements.txt` pins the BioMASS
+version that generated the revision (currently 0.15.0).
 Closing a session preserves artifacts; cleanup preserves authoring and lineage
 while removing generated revisions and runs.
 

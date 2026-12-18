@@ -1,6 +1,11 @@
 # Exact released companion libraries that CI tests against.
-# Historical filename: NeKo now uses Wave 2; PhysiCell Settings uses its Wave 2 release.
+# Historical filename; this is the current released compatibility baseline.
 # Normal package dependencies remain version ranges in pyproject.toml.
 # Keep the "nekomata " prefix: the NeKo candidate workflow filters on it.
-nekomata == 1.10.3
+nekomata == 1.11.0
+biomass == 0.15.0
+maboss == 0.8.17
+cmaboss == 1.0.0b34
 physicell-settings == 0.6.3
+mcp == 2.3.0
+pygraphviz == 2.0.4

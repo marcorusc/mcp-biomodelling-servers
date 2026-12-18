@@ -1,7 +1,8 @@
 # Reaction syntax accepted by this MCP server
 
-Target: BioMASS 0.14.x; examples checked against 0.14.0 and the server's
-expression validator. Read this before calling `set_reactions` or `import_text`.
+Target: BioMASS 0.15.x, default `match` engine; examples checked against 0.15.0
+and the server's expression validator. Read this before calling `set_reactions`
+or `import_text`.
 This is a reference for the server's supported subset, not arbitrary Python
 or unrestricted natural language. Examples describe hypothetical mechanisms.
 
@@ -142,7 +143,7 @@ conversion; a syntax-only result does not prove that BioMASS recognizes a rule.
 
 ## Sources and scope
 
-Canonical rules and kinetics were checked against the installed BioMASS 0.14.0
+Canonical rules and kinetics were checked against the installed BioMASS 0.15.0
 `construction/reaction_rules.py`, and the restrictions against this server's
 `services/authoring.py`. Tests convert the table statements and fenced model
 examples. Upstream references (may describe capabilities outside this server):

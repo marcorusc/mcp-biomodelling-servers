@@ -1,5 +1,17 @@
 # Changelog
 
+## Unreleased
+
+### Changed
+
+- Raise the supported dependency baseline to NeKo 1.11.0, BioMASS 0.15.0,
+  pyMaBoSS 0.8.17, cMaBoSS 1.0.0b34, and MCP SDK 2.3.0. PhysiCell-settings
+  0.6.3 and PyGraphviz 2.0.4 remain the current supported releases.
+- Pin all four modelling libraries, the MaBoSS engine, MCP SDK and PyGraphviz
+  in the CI compatibility baseline, and align version checks and documentation.
+- BioMASS retains Text2Model's default `match` engine and the existing
+  supported authoring subset.
+
 ## 2.5.2 (2026-10-28)
 
 A patch release that makes the typed handoffs work on hosts that give each MCP

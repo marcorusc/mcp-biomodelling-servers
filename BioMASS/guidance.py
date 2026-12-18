@@ -23,7 +23,7 @@ BIOMASS_AGENT_MANUAL = """# BioMASS Agent Operations Manual
 ## Authoring references
 Read these MCP resources before writing reactions; no source-code search or
 internet access is required to learn the supported grammar:
-- docs://biomass/reaction_syntax: BioMASS 0.14 statements, kinetic laws, parameter
+- docs://biomass/reaction_syntax: BioMASS 0.15 statements, kinetic laws, parameter
   names, directives, sharing, and the subset accepted by this server.
 - docs://biomass/authoring_examples: tested complete tool arguments for evidence,
   reaction records, numerical configuration, and standalone line provenance.
@@ -85,7 +85,7 @@ internet access is required to learn the supported grammar:
     provenance, coverage, and a script reproducing saved numerical scenarios.
 
 ## Supported text
-Use BioMASS 0.14 reaction rules and @rxn arithmetic, @obs, @add species/param,
+Use BioMASS 0.15 reaction rules and @rxn arithmetic, @obs, @add species/param,
 and @sim directives. Expressions support finite numeric constants, arithmetic,
 and p[name], u[name], init[name] references where applicable. Python calls,
 attributes, imports, and arbitrary executable packages are not accepted. Model
