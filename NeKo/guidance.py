@@ -86,6 +86,12 @@ call create_universe with sources=[{"provider": "psp"}] or a list of providers
 and phosphosite representations; use identifiers='genesymbol' when aligning
 with PSP. Set merge_effects=true only after aligning endpoint naming; NeKo
 preserves conflicting signs and rejects ambiguous aliases.
+With unmerged duplicate pairs, NeKo can select the first row's sign during
+network construction; use merge_effects=true to combine opposing rows as bimodal.
+
+For offline SIGNOR/PhosphoSIGNOR preparation, use a local path with
+normalize_entities=false to skip dictionary lookups and retain raw SIGNOR group
+IDs. The default true may download missing dictionaries even with a local TSV.
 
 Alternatively pass resource_file (absolute path) or resource_text, with
 resource_format='tsv', 'csv', or 'json'. Map external column names with
@@ -102,6 +108,18 @@ network. Resource include_nodes/exclude_nodes filters act before path searches;
 include_nodes restricts both endpoints and removes other possible intermediates.
 For externally prepared tables without resource consensus flags, use
 consensus=false during network construction when appropriate.
+
+External CSV/TSV requires unique nonempty headers and exactly matching record
+widths; quoted multiline fields and explicit empty optional fields are valid.
+Blank records are skipped. JSON records must be objects; if columns is supplied,
+declare every field in every record. Duplicate JSON keys are rejected.
+Aliases cannot redirect canonical endpoints, cycle, or target absent nodes;
+valid chains are flattened and filtered-out mappings pruned. These checks run
+before filtering/merging. Fix ambiguous inputs explicitly, including stale
+aliases in older filtered snapshots. Use either effect labels or
+is_stimulation/is_inhibition/form_complex flags per table; mixed columns are
+rejected even if values are blank or null. Consensus flags are parsed as Booleans.
+inspect_universe returns cached metadata; construction verifies bytes.
 
 ## Phosphosite path recipe
 Keep phosphosites (SHC1_Y427) distinct from their parent proteins (SHC1).

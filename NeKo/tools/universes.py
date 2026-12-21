@@ -30,7 +30,7 @@ def create_universe(
     resource_format: Annotated[Literal["tsv", "csv", "json"], Field(description="External table format. JSON accepts a saved Universe snapshot or an interactions array with optional attributes.")] = "tsv",
     column_mapping: Annotated[dict[NonEmptyString, NonEmptyString] | None, Field(description="External column renames, original name to NeKo name; e.g. from→source, to→target, sign→effect.")] = None,
     filters: Annotated[UniverseFilters | None, Field(description="Explicit resource filtering, independent of later network seeds. Omit to retain all interactions.")] = None,
-    merge_effects: Annotated[bool, Field(description="Use NeKo evidence aggregation for aligned endpoints. False retains resource rows; true preserves opposing signs as bimodal.")] = False,
+    merge_effects: Annotated[bool, Field(description="Use NeKo evidence aggregation for aligned endpoints. False retains rows, but networks can select the first duplicate pair's sign; true preserves opposing signs as bimodal.")] = False,
     session_id: Annotated[NonEmptyString | None, Field(description="Session owning the prepared Universe. Reuse this session when creating its network.")] = None,
 ) -> NeKoUniverseSummary:
     """Prepare a reusable, fixed Universe without building or replacing a network.
@@ -38,6 +38,8 @@ def create_universe(
     Use exactly one of sources, resource_file or resource_text. Provider options
     use NeKo's public loaders. The returned JSON snapshot preserves resource
     evidence and aliases and can be imported again with resource_format='json'.
+    Malformed records, ambiguous aliases, and mixed effect/sign-flag columns
+    are rejected before filtering. Use one sign representation per table.
     To compare PSP with PhosphoSIGNOR, use separate Universes; configure the
     latter with representation='phosphosite', identifiers='genesymbol', and
     effect_scope='activity'. See the phosphosite recipe in docs://neko/agent_manual.

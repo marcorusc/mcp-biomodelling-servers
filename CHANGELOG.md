@@ -1,9 +1,34 @@
 # Changelog
 
-## Unreleased
+## 2.6.0 (2026-12-21)
+
+### Fixed
+
+- Reject external tables combining `effect` with sign-flag columns before
+  NeKo can discard explicit flags. Use one sign representation per table.
+- Offline SIGNOR tests use deterministic entity dictionaries and an isolated
+  cache while retaining the network-access guard.
+- Codex marketplace plugin sources resolve relative to the checkout, so forks
+  and branches install their own plugin files.
+- NeKo validates the complete resource identity space before filtering or
+  aggregation and on verified snapshot loads. Canonical-ID alias collisions,
+  cycles, missing targets and conflicting phosphosite spellings are rejected;
+  valid chains are resolved consistently and filtered-out mappings removed.
+- External CSV/TSV rejects duplicate/empty headers, malformed quotes and wrong
+  record widths before pandas inference. JSON rejects undeclared record keys,
+  malformed records, duplicate columns/object keys and nonfinite constants.
+  Sparse numeric references retain integer precision and nested evidence.
+- Normalize consensus flags with NeKo's Boolean parser so textual `false`
+  cannot become positive consensus evidence. Publish Universe snapshots
+  atomically and discard caller-supplied server identity attributes on import.
+- Clarify that unmerged duplicate pairs can use NeKo's first-row sign choice;
+  summaries recommend explicit evidence aggregation when signs oppose.
 
 ### Added
 
+- SIGNOR and PhosphoSIGNOR accept `normalize_entities=false` with a local TSV
+  to skip entity-dictionary lookups and preserve original SIGNOR group IDs.
+  The default normalization remains enabled and may download missing dictionaries.
 - NeKo `create_universe` prepares reusable interaction resources from OmniPath,
   SIGNOR, PSP, PhosphoSIGNOR, HuRI, or external TSV/CSV/JSON tables. It supports
   column mapping, explicit node/sign filters, and NeKo's native evidence

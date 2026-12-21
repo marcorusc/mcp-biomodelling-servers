@@ -60,7 +60,7 @@ python -m pip install mcp-biomodelling-servers
 This installs every server's modelling dependencies, including NeKo
 (`nekomata` 1.11.0 or newer, below 2.0), PhysiCell-settings 0.6.3 or newer
 (below 0.7), the bundled MaBoSS engine and PyGraphviz. To reproduce a specific
-release, pin it, for example `mcp-biomodelling-servers==2.5.2`.
+release, pin it, for example `mcp-biomodelling-servers==2.6.0`.
 
 The current source and CI compatibility baseline is NeKo 1.11.0, BioMASS
 0.15.0, pyMaBoSS 0.8.17, cMaBoSS 1.0.0b34, PhysiCell-settings 0.6.3,

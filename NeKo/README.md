@@ -181,6 +181,14 @@ and `phosphosite` views. Align identifiers before combining resources; choosing
 performing cross-source isoform or residue renumbering. `merge_effects=false`
 retains resource rows. Setting it to true invokes NeKo's evidence aggregation:
 opposing signs remain bimodal and conflicting aliases are rejected.
+When duplicate pairs remain unmerged, NeKo network construction can select the
+first row's sign, so provider order can matter. Use `merge_effects=true` when
+opposing rows should become bimodal; a conflicting-row summary warns about this.
+
+For offline SIGNOR or PhosphoSIGNOR preparation, supply the local TSV with
+`normalize_entities=false`. This skips entity-dictionary lookups and retains
+original SIGNOR group IDs. Normalization defaults to true and can download
+missing entity dictionaries even when the interaction TSV is local.
 
 To bring an externally reduced or filtered resource table, use `resource_file`
 instead of `sources`:
@@ -204,6 +212,41 @@ JSON uses an `interactions` array of records plus an optional `attributes`
 object for `node_aliases`, `node_labels`, and other resource metadata; nested
 evidence can be supplied in `resource_metadata`.
 
+External CSV/TSV uses UTF-8 (an optional BOM is accepted), standard double-quote
+escaping, and comma/tab delimiters respectively. Headers must be unique and
+nonempty, including after column mapping. Every logical record must have exactly
+the header's field count: `A,B,+,-` under `source,target,effect` is rejected.
+An explicit empty optional field is valid; a missing field is not. Truly blank
+records are ignored; whitespace-only records still require the correct width.
+Quoted delimiters, multiline evidence, CRLF, leading zeros and literal `NA`
+are preserved. Large evidence fields remain subject to the existing size limits.
+
+JSON interaction records must be objects. Optional `columns` declares a unique
+list of nonempty names; every key in every record must be declared. For example,
+`columns=["source","target"]` with an `effect` field is rejected rather than
+silently dropping the sign. Omit `columns` to retain the union of record keys,
+or include all fields; sparse optional values and empty schema-bearing snapshots
+remain supported. Duplicate JSON keys and nonfinite numbers are rejected.
+Numeric reference identifiers retain integer precision; strings are recommended
+when their spelling, including leading zeros, matters.
+
+Aliases must resolve to canonical resource endpoints. Identity aliases are
+allowed, and chains are flattened; cycles, absent targets, canonical-ID
+redirection and conflicting normalized phosphosite names are rejected before
+filtering or merging, including across providers. Thus `AliasA -> ID:A` is
+valid, but `ID:A -> ID:C` is invalid if `ID:A` is itself an endpoint. Filters
+and network operations use the same normalized aliases; mappings to nodes
+removed by filtering are pruned. Repair ambiguous names explicitly in the
+input and remove stale mappings from older filtered snapshots before reimport.
+
+Use one sign representation per table: either `effect`, or the
+`is_stimulation`/`is_inhibition`/`form_complex` flags. Combining these columns
+is rejected before filtering or merging, even when a value is blank or null.
+Textual false in Boolean flags means false, while an
+`effect="false"` label means inhibition under NeKo's convention. Missing flags
+are false. Consensus flags use the same Boolean normalization; requesting
+consensus without supporting flags can exclude otherwise signed edges.
+
 If the server cannot access a caller's file, pass its complete contents as
 `resource_text`. Exactly one of `sources`, `resource_file`, and nonempty
 `resource_text` is accepted. External files and normalized snapshots are limited
@@ -222,6 +265,13 @@ conflicting-pair counts, source/filter flags, snapshot path and SHA-256 digest.
 `inspect_universe(universe_id=..., session_id=...)` returns the same compact
 summary, with at most three short warnings and no rows or identifier lists.
 The full preparation recipe is stored in the JSON snapshot.
+Recipes and provider reports may include absolute input paths and original
+metadata; review snapshots before sharing them. Server-owned Universe identity
+is regenerated on import. Snapshot publication is atomic; failed preparation
+does not register a Universe or replace the active network. Inspection returns
+cached dimensions even if a snapshot is missing or changed; construction checks
+the bytes and rejects missing or altered snapshots. Reimporting JSON creates a
+new resource from supplied content, rather than verifying its historical digest.
 
 Then call `create_network`:
 
