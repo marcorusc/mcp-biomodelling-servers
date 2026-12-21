@@ -17,9 +17,12 @@ from contextlib import contextmanager
 from contextvars import ContextVar
 from dataclasses import dataclass, field
 from threading import Condition, RLock
-from typing import Any, Literal, cast
+from typing import TYPE_CHECKING, Any, Literal, cast
 
 from mcp_biomodelling_servers.import_lineage import SourceImport
+
+if TYPE_CHECKING:
+    from .src.structured_outputs import NeKoUniverseSummary
 
 logger = logging.getLogger(__name__)
 
@@ -65,6 +68,9 @@ class NeKoSession:
     _retired: bool = field(default=False, init=False, repr=False, compare=False)
     source_import: SourceImport | None = None
     import_history: list[SourceImport] = field(default_factory=list)
+    # Only summaries live here; immutable interaction snapshots stay on disk.
+    universes: dict[str, NeKoUniverseSummary] = field(default_factory=dict)
+    network_universe_id: str | None = None
 
     def touch(self) -> None:
         with self._operation_lock:
@@ -86,6 +92,7 @@ class NeKoSession:
         """Replace the network and optionally seed its validated edge cache."""
         with self._operation_lock:
             self.source_import = None
+            self.network_universe_id = None
             self.network = network_obj
             self.network_id = str(uuid.uuid4()) if network_obj is not None else None
             self._edges_cache = edges_df

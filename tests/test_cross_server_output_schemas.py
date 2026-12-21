@@ -65,6 +65,8 @@ EXPECTED_NAMED_OUTPUTS = {
         "clean_generated_files": "MaBoSSArtifactCleanupResult",
     },
     "NeKo": {
+        "create_universe": "NeKoUniverseSummary",
+        "inspect_universe": "NeKoUniverseSummary",
         "edit_interactions": "InteractionEditResult",
         "export_network": "NeKoNetworkExportResult",
         "export_neko_handoff": "NeKoHandoffExportResult",
@@ -116,7 +118,7 @@ EXPECTED_NAMED_OUTPUTS = {
 
 EXPECTED_TOOL_COUNTS = {
     "MaBoSS": 26,
-    "NeKo": 35,
+    "NeKo": 37,
     "BioMASS": 22,
     "PhysiCell": 36,
 }
@@ -273,9 +275,10 @@ def test_schema_titles_are_unique_except_for_intentional_aliases() -> None:
         title: sorted(uses) for title, uses in uses_by_title.items() if len(uses) > 1
     }
     assert Counter(map(len, duplicated_titles.values())) == Counter(
-        {3: 3, 2: 1, 9: 1, 5: 2}
+        {3: 3, 2: 2, 9: 1, 5: 2}
     )
     assert duplicated_titles == {
+        "NeKoUniverseSummary": ["NeKo.create_universe", "NeKo.inspect_universe"],
         "CellConfigurationResult": sorted(["PhysiCell.configure_cell_parameters", "PhysiCell.configure_physiboss_settings", "PhysiCell.add_physiboss_output_link",
                                            "PhysiCell.add_physiboss_input_link", "PhysiCell.set_substrate_interaction"]),
         "BioMASSStateResult": sorted(

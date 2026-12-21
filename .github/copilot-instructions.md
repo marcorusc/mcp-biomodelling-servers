@@ -48,8 +48,8 @@ Each server publishes:
 - concise initialization instructions;
 - structured scientific results where downstream applications need typed data.
 
-The current public surface contains 117 tools:
-25 MaBoSS, 34 NeKo, 36 PhysiCell, and 22 BioMASS. If the tool surface changes, update the
+The current public surface contains 121 tools:
+26 MaBoSS, 37 NeKo, 36 PhysiCell, and 22 BioMASS. If the tool surface changes, update the
 relevant server README/manual and the cross-server schema tests together.
 
 ## Session State and Concurrency
@@ -220,6 +220,10 @@ scientific choices.
 ### NeKo
 
 - Create networks from validated database choices or explicit source files.
+- Prepare Universes through NeKo's public resource loaders. Keep only bounded
+  summaries in the existing sessions; preserve normalized tables, evidence,
+  aliases and input digests in fixed JSON snapshots. Network construction
+  verifies the chosen snapshot, and later preparation must not change it.
 - Retain branching history and use exact state IDs for checkout/comparison.
 - Run connection strategies through history-aware `Network` methods.
 - Preserve the unbounded history default unless a session limit is explicitly

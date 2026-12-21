@@ -72,7 +72,7 @@ Use this order for a database-backed network:
 
 1. Call `create_session()` and retain its ID.
 2. Optionally configure reusable connection settings with
-   `set_default_params()`.
+   `set_default_params()`, or prepare resources with `create_universe()`.
 3. Build the network with `create_network(...)`.
 4. Resolve bimodal edges, which BNET export requires: `edit_interactions`
    (`operation='set_effect'`) with evidence where the sign matters, or
@@ -93,10 +93,13 @@ During iterative construction, prefer `verbosity="summary"`. Use `preview` or
 
 ## Building a network
 
-`create_network()` supports two curated database backends:
+`create_network()` keeps two convenient database shortcuts:
 
 - `omnipath`, the default;
 - `signor`.
+
+For other providers or an externally prepared resource table, prepare a
+Universe first and pass its `universe_id` instead of `database`.
 
 Create a network from seed genes:
 
@@ -149,13 +152,131 @@ Additional seed genes may be supplied together with `sif_file`. A call that
 cannot complete successfully does not replace a valid network already stored
 in the session.
 
+## Prepared Universes
+
+A Universe is the interaction resource available for mining; a network is the
+model constructed from it. Prepare a Universe within an existing session:
+
+```json
+{
+  "sources": [
+    {"provider": "psp", "organism": "human"},
+    {"provider": "phosphosignor", "representation": "phosphosite", "identifiers": "genesymbol"}
+  ],
+  "merge_effects": true,
+  "session_id": "SESSION_ID"
+}
+```
+
+Pass those arguments to `create_universe`. Supported providers are `omnipath`,
+`signor`, `psp`, `phosphosignor`, and `huri`. Source options are passed to NeKo's
+public loaders; options belonging to another provider are rejected. PSP accepts
+`kinase_substrate` and `regulatory_sites` paths. SIGNOR and PhosphoSIGNOR accept
+a local SIGNOR TSV as `path`. PhosphoSIGNOR also accepts `effect_scope`,
+`include_scores` and a local `scores` path. Local file paths must be absolute.
+
+PSP represents explicit phosphosites. PhosphoSIGNOR offers `activity` (default)
+and `phosphosite` views. Align identifiers before combining resources; choosing
+`identifiers="genesymbol"` aligns PhosphoSIGNOR's naming with PSP, without
+performing cross-source isoform or residue renumbering. `merge_effects=false`
+retains resource rows. Setting it to true invokes NeKo's evidence aggregation:
+opposing signs remain bimodal and conflicting aliases are rejected.
+
+To bring an externally reduced or filtered resource table, use `resource_file`
+instead of `sources`:
+
+```json
+{
+  "resource_file": "/absolute/path/my_interactions.tsv",
+  "resource_format": "tsv",
+  "column_mapping": {"from": "source", "to": "target", "sign": "effect"},
+  "session_id": "SESSION_ID"
+}
+```
+
+TSV is the default format; CSV and JSON are also supported. Tables require
+nonempty `source` and `target` identifiers. Use an `effect` column with NeKo
+sign labels (such as `stimulation`, `inhibition`, `bimodal`, or `undefined`),
+or explicit `is_stimulation`, `is_inhibition` and `form_complex` flags.
+`is_directed` defaults to true for external tables. NeKo validates the sign
+values. Additional evidence columns are retained in the normalized snapshot.
+JSON uses an `interactions` array of records plus an optional `attributes`
+object for `node_aliases`, `node_labels`, and other resource metadata; nested
+evidence can be supplied in `resource_metadata`.
+
+If the server cannot access a caller's file, pass its complete contents as
+`resource_text`. Exactly one of `sources`, `resource_file`, and nonempty
+`resource_text` is accepted. External files and normalized snapshots are limited
+to 128 MiB; inline content to 1,048,576 characters.
+
+Optional `filters` contains `only_signed`, `include_nodes`, and `exclude_nodes`.
+Node lists resolve canonical endpoints or known resource aliases. `include_nodes`
+retains only interactions with both endpoints selected; it can remove potential
+path intermediates. These are resource filters, separate from later network
+seeds and connection settings. Omitting filters preserves the full resource.
+As in NeKo connection methods, `only_signed` excludes undefined effects and
+retains complex-formation interactions and bimodal evidence.
+
+`create_universe` returns its ID, dimensions, unsigned-interaction and
+conflicting-pair counts, source/filter flags, snapshot path and SHA-256 digest.
+`inspect_universe(universe_id=..., session_id=...)` returns the same compact
+summary, with at most three short warnings and no rows or identifier lists.
+The full preparation recipe is stored in the JSON snapshot.
+
+Then call `create_network`:
+
+```json
+{
+  "list_of_initial_genes": ["EGFR", "AKT1"],
+  "universe_id": "UNIVERSE_ID",
+  "session_id": "SESSION_ID",
+  "consensus": false
+}
+```
+
+Omit `database` when using `universe_id`; providing both is rejected. Omitting
+both keeps the existing OmniPath default. Network construction verifies the
+snapshot's digest and loads a fresh table. Subsequent connection tools mine
+those fixed resources. The existing resource-specific `consensus` setting still
+applies; externally prepared tables may not provide consensus flags.
+
+Universe IDs belong to their session. Preparing another Universe does not
+replace its network, and `reset_network` retains prepared Universes. Each ID
+identifies a fixed snapshot. Network status includes the selected ID; its
+database identity includes the snapshot digest, preserved in existing history
+and exports. Snapshots live under the session's `universes/` directory and
+survive `clean_generated_files`. To reuse one after restart or in another
+session, call `create_universe(resource_file=SNAPSHOT_PATH,
+resource_format="json", session_id=...)`. This also supports an external
+preparation pipeline without requiring a separate MCP server.
+
+### Phosphosite paths
+
+For PSP versus PhosphoSIGNOR comparisons, prepare separate Universes. Configure
+PhosphoSIGNOR with `representation="phosphosite"`, `identifiers="genesymbol"`,
+and `effect_scope="activity"`: representation controls nodes, while effect scope
+selects evidence. Using `"all"` can add edges and shorter alternative routes.
+
+Build paths between phosphosite seeds before adding their parent proteins with
+`add_nodes(autoconnect=True)` and the same sign/consensus settings. Inspect the
+result because autoconnect can also add other resource-backed direct edges.
+
+Currently `create_network` and `set_default_params` accept `max_len` from 1 to 4;
+`apply_global_connection` accepts larger values, including 7. For a seed-only
+start, create a network with one seed, add the others with `autoconnect=False`,
+then apply `complete_connection` with an explicit length and path policy.
+The [agent manual](guidance.py), available as `docs://neko/agent_manual` and
+`neko_workflow_prompt`, contains the full reference recipe and policy-comparison
+instructions. Undefined and bimodal effects can remain during inspection;
+curate them separately for Boolean export.
+
 ## Editing and curating the topology
 
 ### Add or remove nodes and interactions
 
 - `add_nodes` adds one or more genes in a single call and, by default,
-  autoconnects each new gene to any direct neighbour already in the network
-  (cheap; does not search multi-step paths). Set `autoconnect=false` to skip.
+  autoconnects resource-backed direct edges among current nodes, including the
+  new genes (cheap; no multi-step search). Set `autoconnect=false` to skip.
 - `remove_gene` removes a node and all incident edges.
 - `remove_interaction` removes only the requested directed edge.
 
@@ -424,9 +545,12 @@ If MaBoSS cannot read NeKo's files (a host that sandboxes each server), call
 
 ## Tool reference
 
+The server exposes 37 tools.
+
 | Category | Tools |
 |---|---|
 | Sessions | `create_session`, `list_sessions`, `list_artifact_sessions`, `set_default_session`, `status`, `reset_network`, `delete_session` |
+| Universe preparation | `create_universe`, `inspect_universe` |
 | Construction and editing | `create_network`, `set_default_params`, `add_nodes`, `remove_gene`, `remove_interaction` |
 | Curation | `edit_interactions`, `remove_bimodal_interactions`, `remove_undefined_interactions` |
 | Inspection and evidence | `list_genes_and_interactions`, `filter_interactions`, `find_paths`, `get_references`, `analyze_connectivity`, `analyze_gene_set` |

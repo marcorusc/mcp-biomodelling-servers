@@ -133,6 +133,7 @@ jobs:
             mcp_biomodelling_servers/cli.py \
             mcp_biomodelling_servers/neko.py \
             NeKo/services/nekomata_imports.py \
+            NeKo/contracts.py NeKo/services/universes.py NeKo/tools/universes.py \
             tests/
 
       - name: Check server syntax
@@ -174,7 +175,8 @@ jobs:
             mcp_biomodelling_servers/ode_handoff.py \
             mcp_biomodelling_servers/cli.py \
             mcp_biomodelling_servers/neko.py \
-            NeKo/services/nekomata_imports.py
+            NeKo/services/nekomata_imports.py \
+            NeKo/contracts.py NeKo/services/universes.py NeKo/tools/universes.py
 
       # ------------------------------------------------------------------ #
       # Unit tests                                                           #
