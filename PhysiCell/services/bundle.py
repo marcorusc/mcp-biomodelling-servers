@@ -15,13 +15,13 @@ from mcp_biomodelling_servers.artifact_manager import (
 )
 from mcp_biomodelling_servers.handoff import load_handoff_manifest
 
-from .configuration import revision
+from .configuration import export_xml, normalize_csv_line_endings, revision
 
 
 def export_bundle(session, root, working_directory=None):
     config = deepcopy(session.config)
     source_revision = revision(config)
-    xml = ET.fromstring(config.generate_xml())
+    xml = ET.fromstring(export_xml(config))
     lineage = []
     for context in session.maboss_contexts.values():
         if context.local_manifest_path:
@@ -41,10 +41,11 @@ def export_bundle(session, root, working_directory=None):
         if config.cell_rules.get_rules():
             generated_rule_path = staging / "config/generated_rules.csv"
             config.cell_rules.generate_csv(str(generated_rule_path))
+            normalize_csv_line_endings(generated_rule_path)
             ruleset_name = session.generated_ruleset_name or "mcp_generated_" + uuid.uuid4().hex
             config.cell_rules.add_ruleset(ruleset_name, folder=str(generated_rule_path.parent),
                                          filename=generated_rule_path.name, enabled=True)
-            xml = ET.fromstring(config.generate_xml())
+            xml = ET.fromstring(export_xml(config))
 
         handled = {id(child) for element in xml.iter() if element.get("enabled", "").lower() == "false"
                    for child in element.iter()}

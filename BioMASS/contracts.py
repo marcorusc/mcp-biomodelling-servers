@@ -82,7 +82,7 @@ class LineEvidence(Contract):
 class Quantity(Contract):
     value: float = Field(ge=0)
     units: str | None = None
-    origin: Literal["supplied", "literature", "assumed", "placeholder"] = "supplied"
+    origin: Literal["supplied", "literature", "assumed", "placeholder", "calibrated"] = "supplied"
     evidence_ids: list[Identifier] = Field(default_factory=list)
 
     @model_validator(mode="after")

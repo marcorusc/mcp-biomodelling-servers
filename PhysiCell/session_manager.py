@@ -464,6 +464,7 @@ class SessionManager:
         self._max_sessions = max_sessions
         self._auto_cleanup_hours = auto_cleanup_hours
         self._default_session_id: str | None = None
+        self._retired_default_id: str | None = None
 
     def _resolve_session_id(self, session_id: str) -> str | None:
         """Resolve an exact or unique prefix session ID to a full UUID."""
@@ -480,7 +481,17 @@ class SessionManager:
         self._sessions.pop(session.session_id, None)
         session._retired = True
         if self._default_session_id == session.session_id:
-            self._default_session_id = next(iter(self._sessions), None)
+            # Never fall back to another session's configuration: calls without
+            # a session_id fail until a default is chosen again.
+            self._default_session_id = None
+            self._retired_default_id = session.session_id if self._sessions else None
+
+    def _reject_retired_default_unlocked(self) -> None:
+        if self._retired_default_id is not None:
+            raise ValueError(
+                f"The default PhysiCell session {self._retired_default_id} was closed or "
+                "evicted. Pass session_id, set another default, or create a session."
+            )
 
     def _cleanup_old_sessions_unlocked(
         self,
@@ -540,6 +551,7 @@ class SessionManager:
         )
         if set_as_default or self._default_session_id is None:
             self._default_session_id = session_id
+            self._retired_default_id = None
 
         logger.info(
             "Created session %s...%s",
@@ -608,6 +620,7 @@ class SessionManager:
                 session.last_accessed = time.time()
                 return session
 
+            self._reject_retired_default_unlocked()
             new_id = self._create_session_unlocked(
                 set_as_default=True,
                 session_name=None,
@@ -643,6 +656,7 @@ class SessionManager:
             resolved_id = self._resolve_session_id(session_id)
             if resolved_id is not None:
                 self._default_session_id = resolved_id
+                self._retired_default_id = None
                 return True
             return False
     
@@ -749,6 +763,7 @@ class SessionManager:
             elif self._default_session_id is not None:
                 session = self._sessions[self._default_session_id]
             else:
+                self._reject_retired_default_unlocked()
                 new_id = self._create_session_unlocked(
                     set_as_default=True,
                     session_name=session_name,

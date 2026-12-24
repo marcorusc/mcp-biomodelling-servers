@@ -9,11 +9,11 @@ import pandas as pd
 from mcp_biomodelling_servers.artifact_manager import artifact_bases, safe_artifact_path
 from mcp_biomodelling_servers.handoff import sha256_file
 
-from .model import inspect_nodes
+from .model import effective_parameters, inspect_nodes
 
 
 def effective_configuration(session, sim):
-    return {"parameters": dict(sim.param), "initial_state": sim.network.str_istate(),
+    return {"parameters": effective_parameters(sim), "initial_state": sim.network.str_istate(),
             "outputs": list(sim.network.get_output()), "readouts": session.readouts,
             "nodes": inspect_nodes(sim, list(sim.network), session.readouts),
             "upstream_neko_manifest": session.upstream_neko_manifest_path}

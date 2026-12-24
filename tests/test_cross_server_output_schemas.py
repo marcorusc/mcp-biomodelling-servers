@@ -13,8 +13,6 @@ EXPECTED_NAMED_OUTPUTS = {
     "BioMASS": {
         **dict.fromkeys(
             (
-                "create_session",
-                "restore_session",
                 "import_neko_handoff",
                 "import_text",
                 "import_text_file",
@@ -25,6 +23,7 @@ EXPECTED_NAMED_OUTPUTS = {
             ),
             "BioMASSStateResult",
         ),
+        **dict.fromkeys(("create_session", "restore_session"), "BioMASSSessionStartResult"),
         **dict.fromkeys(
             (
                 "generate_model",
@@ -275,17 +274,16 @@ def test_schema_titles_are_unique_except_for_intentional_aliases() -> None:
         title: sorted(uses) for title, uses in uses_by_title.items() if len(uses) > 1
     }
     assert Counter(map(len, duplicated_titles.values())) == Counter(
-        {3: 3, 2: 2, 9: 1, 5: 2}
+        {3: 3, 2: 3, 7: 1, 5: 2}
     )
     assert duplicated_titles == {
         "NeKoUniverseSummary": ["NeKo.create_universe", "NeKo.inspect_universe"],
         "CellConfigurationResult": sorted(["PhysiCell.configure_cell_parameters", "PhysiCell.configure_physiboss_settings", "PhysiCell.add_physiboss_output_link",
                                            "PhysiCell.add_physiboss_input_link", "PhysiCell.set_substrate_interaction"]),
+        "BioMASSSessionStartResult": ["BioMASS.create_session", "BioMASS.restore_session"],
         "BioMASSStateResult": sorted(
             "BioMASS." + name
             for name in (
-                "create_session",
-                "restore_session",
                 "import_neko_handoff",
                 "import_text",
                 "import_text_file",

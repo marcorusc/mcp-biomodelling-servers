@@ -141,6 +141,7 @@ def write_session_meta(
     session_id: str,
     server_name: str,
     label: str | None = None,
+    versions: dict[str, str] | None = None,
 ) -> None:
     """Write a ``session_meta.json`` file into the session artifact directory.
 
@@ -152,6 +153,7 @@ def write_session_meta(
         session_id:  UUID session identifier.
         server_name: Human-readable server name, e.g. ``"NeKo"``.
         label:       Optional free-text label supplied by the user/LLM.
+        versions:    Optional package versions the session was created with.
     """
     art_dir = get_artifact_dir(server_root, session_id)
     meta: dict[str, Any] = {
@@ -160,6 +162,8 @@ def write_session_meta(
         "created_at": utc_now().isoformat(),
         "label": label or "",
     }
+    if versions:
+        meta["versions"] = dict(versions)
     meta_path = art_dir / METADATA_FILENAME
     meta_path.write_text(json.dumps(meta, indent=2))
 

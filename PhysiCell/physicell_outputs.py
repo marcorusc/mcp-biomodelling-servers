@@ -48,7 +48,7 @@ class PhysiCellWorkflowStatusResult(PhysiCellScientificResult):
 class PhysiCellMaBoSSContextRecord(StructuredOutputModel):
     """Cross-server MaBoSS context stored for PhysiBoSS integration."""
 
-    model_revision: str | None = Field(default=None, exclude_if=lambda value: value is None)
+    model_revision: str | None = Field(default=None, exclude_if=lambda value: value is None, description="MaBoSS model revision.")
     readouts: dict = Field(default_factory=dict, exclude_if=lambda value: not value)
     model_name: str
     bnd_file_path: str

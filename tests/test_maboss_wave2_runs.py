@@ -145,7 +145,8 @@ def test_real_runs_use_cmaboss_without_a_maboss_executable(tmp_path, monkeypatch
     manifest, path = load_run(maboss_server._SERVER_ROOT, ordinary["run_id"], sid)
     inputs = {entry["source_name"]: (path.parent / entry["name"]).read_text()
               for entry in manifest["files"] if entry["role"] == "engine_input"}
-    assert inputs == {"input.bnd": str(sim.network), "input.cfg": sim.str_cfg()}
+    # Engine inputs match print_bnd/print_cfg, the bytes of the exported model files.
+    assert inputs == {"input.bnd": str(sim.network) + "\n", "input.cfg": sim.str_cfg() + "\n"}
     outputs = {entry["source_name"] for entry in manifest["files"] if entry["role"] == "engine_output"}
     assert {"res_probtraj.csv", "res_fp.csv", "res_statdist.csv", "res_run.txt"} <= outputs
     assert manifest["state_timepoints"][-1] == pytest.approx(1.5)

@@ -168,13 +168,22 @@ class TestMaBoSSSessionManager:
         assert result is True
         assert mgr.get_session(sid) is None
 
-    def test_delete_default_promotes_next(self):
+    def test_delete_default_never_switches_to_another_session(self):
         mgr = self._fresh()
         sid1 = mgr.create_session()
         sid2 = mgr.create_session()
         mgr.delete_session(sid2)
-        # After deleting the default, a remaining session should be default
-        assert mgr.get_default_session_id() == sid1
+        # Calls without a session_id must not silently use another model.
+        assert mgr.get_default_session_id() is None
+        with pytest.raises(KeyError, match=f"default MaBoSS session {sid2} was closed"):
+            mgr.ensure_session()
+        assert mgr.set_default(sid1) is True
+        assert mgr.ensure_session().session_id == sid1
+
+    def test_delete_last_default_still_auto_creates(self):
+        mgr = self._fresh()
+        mgr.delete_session(mgr.create_session())
+        assert mgr.ensure_session().session_id == mgr.get_default_session_id()
 
     def test_lru_eviction_at_max_capacity(self):
         mgr = self._fresh()

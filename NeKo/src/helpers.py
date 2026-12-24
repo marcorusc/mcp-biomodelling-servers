@@ -201,7 +201,7 @@ def download_signor_database() -> str:
 def sanitize_bnet_file(path: str) -> dict:
     """Strip the BoolNet header, clean node names, and deduplicate rows in-place.
 
-    Performs three passes over a single ``.bnet`` file:
+    Performs four passes over a single ``.bnet`` file:
 
     1. **Header strip** — removes the ``# model in BoolNet format`` /
        ``targets, factors`` preamble written by NeKo's exporter.
@@ -212,6 +212,8 @@ def sanitize_bnet_file(path: str) -> dict:
        (e.g. isoforms), NeKo writes two rows with the same cleaned LHS name.
        Only the first rule is kept; subsequent duplicates are silently dropped
        because a valid BNET file must have unique targets.
+    4. **Ordering** — rules are written sorted by target name, so the same
+       network always gives the same file.
 
     Args:
         path: Absolute path to the ``.bnet`` file to sanitize (modified in-place).
@@ -276,8 +278,16 @@ def sanitize_bnet_file(path: str) -> dict:
                 )
         new_lines.append(f"{gene_clean},{expr_clean}")
 
+    # 4. Order rules by target: nekomata's node order follows the process hash
+    #    seed, so the same network would otherwise give different files.
+    other = [line for line in new_lines if "," not in line]
+    rules = sorted(
+        (line.rstrip("\r\n") for line in new_lines if "," in line),
+        key=lambda line: line.split(",", 1)[0],
+    )
     with open(path, "w") as fh:
-        fh.writelines(new_lines)
+        fh.writelines(other)
+        fh.writelines(rule + "\n" for rule in rules)
 
     return {
         "cleaned_names": cleaned_names,

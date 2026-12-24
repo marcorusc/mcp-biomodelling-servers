@@ -14,6 +14,7 @@ from mcp_biomodelling_servers.handoff import (
     NeKoToMaBoSSHandoffManifest,
     PhysiCellHandoffImportResult,
     bnd_node_names,
+    compact_result_manifests,
     handoff_artifact,
     load_handoff_manifest,
     verify_handoff_artifact,
@@ -308,6 +309,7 @@ def import_maboss_handoff_transaction(
                 + (0 if target_cell_type in session.maboss_contexts else 1)
             ),
         )
+        compact_result_manifests(payload, "source_manifest", "neko_manifest")
     except Exception:
         rollback_artifacts(created_paths)
         raise

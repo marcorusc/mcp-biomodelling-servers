@@ -383,6 +383,11 @@ def test_offline_sif_derivative_neko_maboss_physicell_pipeline(tmp_path, monkeyp
     assert current.schema_version == "2.0"
     assert current.network.nodes == ["A", "C"]
     assert current.source_ancestry == [ns.source_import]
+    # Results carry the manifest without its base64 ancestry copies; the file keeps them.
+    assert current.source_ancestry[0].evidence.blobs
+    inline = result.structured_content["manifest"]["source_ancestry"][0]
+    assert inline["evidence"]["blobs"] == {}
+    assert inline["source"] == current.source_ancestry[0].source.model_dump(mode="json")
 
     class BooleanNetwork(dict):
         outputs = ["C"]
@@ -443,6 +448,7 @@ def test_offline_sif_derivative_neko_maboss_physicell_pipeline(tmp_path, monkeyp
         payload["source_manifest"]["source_ancestry"][0]["relationship"]
         == "edited-derivative"
     )
+    assert payload["source_manifest"]["source_ancestry"][0]["evidence"]["blobs"] == {}
     snapshot = load_handoff_manifest(payload["manifest_snapshot_file"]["path"])
     assert snapshot.source_ancestry == current.source_ancestry
     lineage.copy_source_ancestry(

@@ -110,6 +110,7 @@ class PreservationTests(unittest.TestCase):
             "Field": lambda **kwargs: kwargs.get("default"),
             "session_manager": SimpleNamespace(session_scope=lambda sid: nullcontext()),
             "ensure_session": lambda sid: session,
+            "discard_engine_files": __import__("MaBoSS.session_manager", fromlist=["discard_engine_files"]).discard_engine_files,
             "_SERVER_ROOT": self.server,
             "get_artifact_dir": get_artifact_dir,
             "safe_artifact_path": safe_artifact_path,

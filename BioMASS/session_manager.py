@@ -15,8 +15,24 @@ from mcp_biomodelling_servers.artifact_manager import (
     get_artifact_dir,
     write_session_meta,
 )
+from mcp_biomodelling_servers.versions import package_versions
 
 from .outputs import ModelDocument
+
+VERSIONS_FILENAME = "session_versions.json"
+
+
+def _read_versions(directory: Path) -> dict[str, str] | None:
+    path = directory / VERSIONS_FILENAME
+    if path.is_symlink() or not path.is_file():
+        return None
+    try:
+        recorded = json.loads(path.read_text(encoding="utf-8"))
+    except (OSError, ValueError):
+        return None
+    if not isinstance(recorded, dict):
+        return None
+    return {str(k): str(v) for k, v in recorded.items()}
 
 
 @dataclass
@@ -26,6 +42,7 @@ class BioMASSSession:
     created_at: float = field(default_factory=time.time)
     last_accessed: float = field(default_factory=time.time)
     lock: RLock = field(default_factory=RLock, repr=False)
+    recorded_versions: dict[str, str] | None = None
 
 
 class BioMASSSessionManager:
@@ -34,6 +51,7 @@ class BioMASSSessionManager:
         self.max_sessions = max_sessions
         self.sessions: dict[str, BioMASSSession] = {}
         self.default: str | None = None
+        self.retired_default: str | None = None
         self.lock = RLock()
 
     def directory(self, sid: str) -> Path:
@@ -56,15 +74,25 @@ class BioMASSSessionManager:
             write_session_meta(
                 self.root, sess.session_id, server_name="BioMASS", label=label
             )
+            # Its own file: BioMASS 2.6.0 rejects unknown keys in session_meta.json.
+            (self.directory(sess.session_id) / VERSIONS_FILENAME).write_text(
+                json.dumps(package_versions("BioMASS"), indent=2), encoding="utf-8"
+            )
             self.save(sess, sess.document)
             self.sessions[sess.session_id] = sess
             if set_as_default or self.default is None:
                 self.default = sess.session_id
+                self.retired_default = None
             return sess
 
     @contextmanager
     def use(self, sid: str | None):
         with self.lock:
+            if not sid and self.default is None and self.retired_default is not None:
+                raise ValueError(
+                    f"The default BioMASS session {self.retired_default} was closed. "
+                    "Pass session_id, or create or restore a session."
+                )
             sid = sid or self.default
             if sid not in self.sessions:
                 raise ValueError(
@@ -94,7 +122,9 @@ class BioMASSSessionManager:
             with self.lock:
                 del self.sessions[sess.session_id]
                 if self.default == sess.session_id:
-                    self.default = next(iter(self.sessions), None)
+                    # Never fall back to another session's model.
+                    self.default = None
+                    self.retired_default = sess.session_id if self.sessions else None
             return sess.session_id
 
     def restore(self, sid: str) -> BioMASSSession:
@@ -119,9 +149,10 @@ class BioMASSSessionManager:
             document = ModelDocument.model_validate_json(
                 (directory / "session.json").read_bytes()
             )
-            sess = BioMASSSession(sid, document)
+            sess = BioMASSSession(sid, document, recorded_versions=_read_versions(directory))
             self.sessions[sid] = sess
             self.default = sid
+            self.retired_default = None
             return sess
 
 

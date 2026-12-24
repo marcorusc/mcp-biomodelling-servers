@@ -1,5 +1,60 @@
 # Changelog
 
+## Unreleased
+
+Fixes for problems found in recorded agent pipeline runs. Existing arguments
+and result fields are unchanged; additions are optional.
+
+### Added
+
+- Exported-file summaries carry the file's `sha256`.
+- NeKo and MaBoSS handoff exports list every file they wrote in
+  `created_files`, including the `.lineage.json` sidecar.
+- `create_session` on all four servers reports the server package and
+  modelling library versions once. They are recorded in `session_meta.json`
+  (BioMASS: `session_versions.json`); BioMASS `restore_session` returns
+  `version_warnings` when the running versions differ.
+- BioMASS `simulation.json` and `model_summary.json` record the solver method
+  and tolerances and the biomass, numpy and scipy versions (files only, not
+  tool results). Exported bundles pin numpy and scipy as well.
+- BioMASS `configure_model`, `set_reactions`, `import_text` and
+  `import_text_file` take an optional `expected_version` that rejects stale edits.
+- BioMASS quantities accept `origin: "calibrated"`.
+- PhysiCell `add_single_cell_rule` takes an optional `apply_to_dead`.
+- A test compares tool description and schema sizes with a committed baseline.
+
+### Fixed
+
+- BioMASS accepts a condition with no assignment as a baseline (`pass`).
+- MaBoSS run manifests report `$nb_mutable` as a resolved parameter in mutant runs.
+- PhysiCell `create_session` and the simulation summary show the full session id.
+- PhysiCell warns when every cycle transition rate of a cell type is zero.
+- PhysiCell result descriptions say that `model_revision` in configuration
+  results is the configuration hash, not the MaBoSS revision.
+- MaBoSS removes its temporary `maboss-run-*` folders once a run's files are
+  preserved, a result is replaced, or a session is closed or evicted.
+- NeKo `find_paths` captures only its own output when tools run concurrently.
+- BioMASS generated code assigns each parameter and initial value once.
+- PhysiCell drops the library's placeholder `substrate` once a real substrate
+  is added and nothing refers to it.
+- PhysiCell writes one enabled ruleset per rules file when it is exported again.
+- Handoff tool results no longer repeat ancestry blob contents inline; the
+  manifest files keep them.
+
+### Changed
+
+Exported files can differ byte for byte from 2.6.0, so hashes change:
+
+- NeKo BNET rules are sorted by target and every line ends with a newline.
+- MaBoSS `nodes.csv` has one column per output node in the configured
+  order, zero when never active; engine input files end with a newline;
+  handoff output nodes keep the order the caller gave.
+- PhysiCell XML names version 1.14.2, lists adhesion affinities for every
+  cell type instead of `default`, and writes the PhysiBoSS output link
+  steepness (10) explicitly; rules CSV files use LF line endings.
+- When the default session is closed or evicted, calls without `session_id`
+  fail with a clear error instead of switching to another session's model.
+
 ## 2.6.0 (2026-12-21)
 
 ### Fixed

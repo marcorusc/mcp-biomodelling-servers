@@ -180,15 +180,23 @@ def export_bundle(directory: Path, source: Path, revision: str) -> Path:
             for path, prefix in candidates:
                 for artifact in files(path):
                     bundle.write(artifact, f"{prefix}/{artifact.relative_to(path)}")
-            bundle.writestr(
-                "requirements.txt",
-                f"biomass=={json.loads((source / 'model_summary.json').read_text(encoding='utf-8'))['biomass_version']}\n",
-            )
+            bundle.writestr("requirements.txt", requirements(source / "model_summary.json"))
             bundle.writestr("run_simulation.py", REPRODUCE)
         return destination
     except BaseException:
         destination.unlink(missing_ok=True)
         raise
+
+
+def requirements(summary_path: Path) -> str:
+    """Pin biomass, and numpy and scipy when the revision recorded them."""
+    summary = json.loads(summary_path.read_text(encoding="utf-8"))
+    pins = {"biomass": summary["biomass_version"]}
+    for name in ("numpy", "scipy"):
+        recorded = (summary.get("versions") or {}).get(name)
+        if isinstance(recorded, str):
+            pins[name] = recorded
+    return "".join(f"{name}=={value}\n" for name, value in pins.items())
 
 
 REPRODUCE = '''"""Run an explicitly configured scenario from this exported bundle.

@@ -35,6 +35,39 @@ class UserParameter(BaseModel):
         return self
 
 
+# PhysiCell release the exported files target; the library itself writes "devel-version".
+PHYSICELL_TARGET_VERSION = "1.14.2"
+
+
+def export_xml(config) -> str:
+    """XML for an exported file, without the library's placeholder entries.
+
+    Works on a copy. Adhesion affinities name every defined cell type instead
+    of a ``default`` cell type that does not exist (PhysiCell ignored it and used
+    1.0, the value written now), and the root names the targeted release.
+    """
+    candidate = deepcopy(config)
+    cell_types = getattr(candidate, "cell_types", None)
+    update = getattr(cell_types, "update_all_cell_types_for_adhesion_affinities", None)
+    if callable(update):
+        update(default_affinity=1.0)
+    return candidate.generate_xml().replace(
+        '<PhysiCell_settings version="devel-version"',
+        f'<PhysiCell_settings version="{PHYSICELL_TARGET_VERSION}"',
+        1,
+    )
+
+
+def normalize_csv_line_endings(path) -> None:
+    """Rewrite CR LF as LF; the library's csv.writer writes CR LF."""
+    from pathlib import Path
+
+    target = Path(path)
+    data = target.read_bytes()
+    if b"\r\n" in data:
+        target.write_bytes(data.replace(b"\r\n", b"\n"))
+
+
 def revision(config):
     # Serialize a copy: the pinned library fills derived defaults during serialization.
     xml = deepcopy(config).generate_xml()
@@ -65,7 +98,7 @@ def input_values(config, names):
 class CellConfigurationResult(StructuredOutputModel):
     server: Literal["PhysiCell"] = "PhysiCell"
     session_id: str
-    model_revision: str
+    model_revision: str = Field(description="PhysiCell configuration hash, not the MaBoSS revision.")
     cell_type: str
     changed: bool | None = Field(default=None, exclude_if=lambda value: value is None)
     stored: dict
@@ -75,7 +108,7 @@ class SimulationInputsResult(StructuredOutputModel):
     server: Literal["PhysiCell"] = "PhysiCell"
     session_id: str
     previous_revision: str
-    model_revision: str
+    model_revision: str = Field(description="PhysiCell configuration hash, not the MaBoSS revision.")
     changed: bool
     parameters: dict
     initial_cells: dict
@@ -87,7 +120,7 @@ class SimulationInputsResult(StructuredOutputModel):
 class ConfigurationBundleResult(StructuredOutputModel):
     server: Literal["PhysiCell"] = "PhysiCell"
     session_id: str
-    model_revision: str
+    model_revision: str = Field(description="PhysiCell configuration hash, not the MaBoSS revision.")
     bundle_id: str
     bundle: str
     manifest: str
