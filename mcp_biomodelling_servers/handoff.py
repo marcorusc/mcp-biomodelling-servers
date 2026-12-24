@@ -417,6 +417,35 @@ class NeKoToMaBoSSHandoffManifest(HandoffManifestBase):
         return self
 
 
+def compact_manifest(manifest):
+    """Copy of a manifest for tool results, without the ancestry byte copies.
+
+    ``source_ancestry[*].evidence.blobs`` holds base64 copies of every imported
+    source file, which can exceed a client's result limit. The manifest file on
+    disk keeps them, and handoff bundles carry them between servers.
+    """
+    if not getattr(manifest, "source_ancestry", None):
+        return manifest
+    ancestry = [
+        entry.model_copy(update={"evidence": entry.evidence.model_copy(update={"blobs": {}})})
+        if entry.evidence is not None else entry
+        for entry in manifest.source_ancestry
+    ]
+    return manifest.model_copy(update={"source_ancestry": ancestry})
+
+
+def compact_result_manifests(result, *fields: str):
+    """Replace a validated result's inline manifests with compact copies.
+
+    Done after validation, which needs the ancestry bytes to verify them.
+    """
+    for name in fields:
+        manifest = getattr(result, name)
+        if manifest is not None:
+            setattr(result, name, compact_manifest(manifest))
+    return result
+
+
 class NeKoHandoffExportResult(StructuredOutputModel):
     """Structured result returned by NeKo ``export_neko_handoff``."""
 

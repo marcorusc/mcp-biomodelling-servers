@@ -20,12 +20,12 @@ from mcp_biomodelling_servers.handoff_bundle import (
     resolve_handoff_source,
 )
 from mcp_biomodelling_servers.ode_handoff import read_ode_handoff
-from mcp_biomodelling_servers.versions import package_versions, version_changes
 from mcp_biomodelling_servers.structured_outputs import (
     ArtifactSessionSummary,
     artifact_file_summary,
     structured_report,
 )
+from mcp_biomodelling_servers.versions import package_versions, version_changes
 
 from .app import mcp
 from .contracts import (

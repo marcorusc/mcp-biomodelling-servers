@@ -2994,3 +2994,33 @@ def test_neko_biomass_handoff_preserves_references_and_mechanisms(tmp_path):
     assert manifest.history_state_id == 2
     assert graph.edges[0].references == ["10.1234/example", "PMID:1"]
     assert graph.edges[0].metadata["Mechanism"] == "binding"
+
+
+def test_find_paths_does_not_capture_other_threads_output(capsys: pytest.CaptureFixture[str]) -> None:
+    import threading
+
+    started, noise_printed = Event(), Event()
+
+    def print_paths(*args: Any, **kwargs: Any) -> None:
+        del args, kwargs
+        started.set()
+        assert noise_printed.wait(5)
+        print("TP53 -> MDM2")
+
+    def other_tool() -> None:
+        assert started.wait(5)
+        print("unrelated output from another tool")
+        noise_printed.set()
+
+    network = _network_stub(print_my_paths=print_paths)
+    session_id = _create_session(network)
+    worker = threading.Thread(target=other_tool)
+    worker.start()
+    result = _run(_call_tool("find_paths", {
+        "session_id": session_id, "source": "TP53", "target": "MDM2", "verbosity": "full",
+    }))
+    worker.join(5)
+
+    assert result.is_error is False
+    assert result.structured_content["path_output_lines"] == ["TP53 -> MDM2"]
+    assert "unrelated output from another tool" in capsys.readouterr().out

@@ -7,7 +7,9 @@ growth must be accepted explicitly by refreshing the baseline in the same change
 
     MPLBACKEND=Agg python -m tests.test_tool_surface_budget --write
 
-Shrinking never fails; refresh the baseline to lock the gain in.
+Shrinking never fails; refresh the baseline to lock the gain in. Byte counts
+allow TOLERANCE of drift, because older Python and pydantic releases write the
+same schemas slightly larger (about 1.5% on Python 3.10 with pandas 2).
 """
 
 import asyncio
@@ -18,6 +20,7 @@ from pathlib import Path
 from tests.test_cross_server_output_schemas import _list_all_tools
 
 BASELINE = Path(__file__).with_name("tool_surface_baseline.json")
+TOLERANCE = 0.025
 
 
 def _size(value) -> int:
@@ -47,7 +50,7 @@ def test_tool_surface_does_not_grow_past_baseline() -> None:
         f"{server}.{metric}: {baseline[server][metric]} -> {value}"
         for server, metrics in current.items()
         for metric, value in metrics.items()
-        if value > baseline[server].get(metric, 0)
+        if value > baseline[server].get(metric, 0) * (1 if metric == "tool_count" else 1 + TOLERANCE)
     ]
     assert not grown, (
         "Tool surface grew; if intended, refresh tests/tool_surface_baseline.json "

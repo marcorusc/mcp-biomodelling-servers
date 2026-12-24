@@ -90,6 +90,18 @@ def rollback_artifacts(paths: list[Path]) -> None:
             )
 
 
+
+def _stable_node_columns(table, outputs):
+    """One column per configured output node, in model order, zero when never active.
+
+    pyMaBoSS leaves out output nodes never seen active and orders the rest by
+    process hash seed, so the same run could write different files.
+    """
+    if outputs:
+        extra = sorted(column for column in table.columns if column not in outputs)
+        return table.reindex(columns=[*outputs, *extra], fill_value=0.0)
+    return table[sorted(table.columns)]
+
 def preserve_simulation_result(result, artifact_dir: Path, session_id: str, *,
                                model_revision: str | None = None, kind: str = "ordinary",
                                mutations: dict | None = None, configuration: dict | None = None) -> Path:
@@ -143,7 +155,7 @@ def preserve_simulation_result(result, artifact_dir: Path, session_id: str, *,
             record(name, "engine_input" if suffix.startswith("input.") else "engine_output", source.name)
 
         states = result.get_states_probtraj()
-        nodes = result.get_nodes_probtraj()
+        nodes = _stable_node_columns(result.get_nodes_probtraj(), (configuration or {}).get("outputs"))
         for suffix, table in (("states.csv", states), ("nodes.csv", nodes)):
             name = run_id + "." + suffix
             table.to_csv(safe_artifact_path(staging, name), index=True, index_label="Time")

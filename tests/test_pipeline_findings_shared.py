@@ -3,7 +3,11 @@
 import hashlib
 
 from mcp_biomodelling_servers.structured_outputs import artifact_file_summary
-from mcp_biomodelling_servers.versions import package_versions, version_changes, versions_line
+from mcp_biomodelling_servers.versions import (
+    package_versions,
+    version_changes,
+    versions_line,
+)
 
 
 def test_artifact_summary_carries_the_file_hash(tmp_path):

@@ -15,6 +15,7 @@ Each session stores:
 
 from __future__ import annotations
 
+import shutil
 import time
 import uuid
 from collections.abc import Iterator
@@ -24,6 +25,18 @@ from dataclasses import dataclass, field
 from threading import Condition, RLock
 
 from mcp_biomodelling_servers.import_lineage import SourceImport
+
+
+def discard_engine_files(result: object) -> None:
+    """Remove the temporary engine folder behind a result once nothing reads it.
+
+    Run preservation copies every engine input and output into the session's
+    artifacts, so the temporary folder is only needed while the result object
+    may still be read lazily.
+    """
+    directory = getattr(result, "engine_directory", None)
+    if directory is not None and directory.name.startswith("maboss-run-"):
+        shutil.rmtree(directory, ignore_errors=True)
 
 # ---------------------------------------------------------------------------
 # Session dataclass
@@ -43,6 +56,7 @@ class MaBoSSSession:
     bnd_path: str | None = None  # absolute path to .bnd file used to load sim
     cfg_path: str | None = None  # absolute path to .cfg file used to load sim
     upstream_neko_manifest_path: str | None = None
+    output_order: list[str] = field(default_factory=list)  # caller's output-node order
     created_at: float = field(default_factory=time.time)
     last_accessed: float = field(default_factory=time.time)
     _operation_lock: RLock = field(
@@ -80,6 +94,8 @@ class MaBoSSSession:
             self.source_import = None
             self.pending_source_import = None
             self.sim = sim_obj
+            self.output_order = []
+            discard_engine_files(self.result)
             self.result = None  # reset result when simulation is rebuilt
             self.bnd_path = bnd_path
             self.cfg_path = cfg_path
@@ -88,6 +104,8 @@ class MaBoSSSession:
 
     def set_result(self, result_obj: object) -> None:
         with self._operation_lock:
+            if self.result is not result_obj:
+                discard_engine_files(self.result)
             self.result = result_obj
             self._touch_unlocked()
 
@@ -100,11 +118,20 @@ class MaBoSSSession:
             self.source_import = None
             self.pending_source_import = None
             self.sim = None
+            self.output_order = []
+            discard_engine_files(self.result)
             self.result = None
             self.bnd_path = None
             self.cfg_path = None
             self.upstream_neko_manifest_path = None
             self._touch_unlocked()
+
+    def ordered_outputs(self) -> list[str]:
+        """Current output nodes in the order the caller gave, then model order."""
+        network = self.sim.network  # type: ignore[attr-defined]
+        current = [str(node) for node in network.get_output()]
+        first = [node for node in self.output_order if node in current]
+        return first + [node for node in current if node not in first]
 
     def snapshot(self, *, is_default: bool) -> dict:
         """Return a consistent, serialization-safe view of this session."""
@@ -140,6 +167,7 @@ class MaBoSSSessionManager:
     def __init__(self, max_sessions: int = 15) -> None:
         self._sessions: dict[str, MaBoSSSession] = {}
         self._default_session_id: str | None = None
+        self._retired_default_id: str | None = None
         self._lock = RLock()
         self._condition = Condition(self._lock)
         self._max_sessions = max_sessions
@@ -163,7 +191,10 @@ class MaBoSSSessionManager:
         self._sessions.pop(session.session_id, None)
         session._retired = True
         if self._default_session_id == session.session_id:
-            self._default_session_id = next(iter(self._sessions), None)
+            # Never fall back to another session's model: calls without a
+            # session_id fail until a default is chosen again.
+            self._default_session_id = None
+            self._retired_default_id = session.session_id if self._sessions else None
 
     def _create_session_unlocked(self, *, set_as_default: bool) -> str:
         if len(self._sessions) >= self._max_sessions:
@@ -179,11 +210,13 @@ class MaBoSSSessionManager:
                 )
             oldest = min(idle_sessions, key=lambda session: session.last_accessed)
             self._retire_session_unlocked(oldest)
+            discard_engine_files(oldest.result)
 
         sid = str(uuid.uuid4())
         self._sessions[sid] = MaBoSSSession(session_id=sid)
         if set_as_default or self._default_session_id is None:
             self._default_session_id = sid
+            self._retired_default_id = None
         return sid
 
     def create_session(self, set_as_default: bool = True) -> str:
@@ -231,6 +264,11 @@ class MaBoSSSessionManager:
 
             if session_id is not None:
                 raise KeyError(f"Unknown MaBoSS session: {session_id}")
+            if self._retired_default_id is not None:
+                raise KeyError(
+                    f"The default MaBoSS session {self._retired_default_id} was closed or "
+                    "evicted. Pass session_id, set another default, or create a session."
+                )
 
             new_id = self._create_session_unlocked(set_as_default=True)
             return self._sessions[new_id]
@@ -274,6 +312,7 @@ class MaBoSSSessionManager:
             resolved_id = self._resolve_session_id(session_id)
             if resolved_id is not None:
                 self._default_session_id = resolved_id
+                self._retired_default_id = None
                 return True
             return False
 
@@ -289,6 +328,7 @@ class MaBoSSSessionManager:
             self._condition.notify_all()
             while session._lease_count:
                 self._condition.wait()
+            discard_engine_files(session.result)
             return True
 
     def get_default_session_id(self) -> str | None:

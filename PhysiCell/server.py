@@ -110,7 +110,7 @@ _SERVER_ROOT = Path(__file__).parent
 
 from .tools.bundle import export_configuration_bundle  # noqa: F401
 from .tools.inputs import configure_simulation_inputs  # noqa: F401
-from .services.configuration import CellConfigurationResult, CycleTransition, cell_values, revision as configuration_revision
+from .services.configuration import CellConfigurationResult, CycleTransition, cell_values, export_xml, normalize_csv_line_endings, revision as configuration_revision
 from physicell_config import PhysiCellConfig
 from physicell_config.config.embedded_signals_behaviors import (
     get_signals_behaviors,
@@ -1288,6 +1288,48 @@ def create_simulation_domain(
     
     return result
 
+def _substrate_is_referenced(config, substrate: str) -> bool:
+    """Whether any rule or non-default cell setting mentions this substrate."""
+    try:
+        rules = config.cell_rules.get_rules()
+    except AttributeError:
+        rules = []
+    for rule in rules:
+        if any(substrate in str(rule.get(key, "")) for key in ("signal", "behavior")):
+            return True
+    for cell_type in config.cell_types.cell_types.values():
+        phenotype = cell_type.get("phenotype", {})
+        secretion = phenotype.get("secretion", {}).get(substrate) or {}
+        defaults = {"secretion_rate": 0.0, "secretion_target": 1.0, "uptake_rate": 0.0, "net_export_rate": 0.0}
+        if any(secretion.get(key, value) != value for key, value in defaults.items()):
+            return True
+        motility = phenotype.get("motility", {}).get("advanced_chemotaxis", {})
+        if motility.get("chemotactic_sensitivities", {}).get(substrate, 0):
+            return True
+    return False
+
+
+def _drop_unused_library_default_substrates(session, *, keep: str) -> list[str]:
+    """Remove the library's placeholder substrate once a real one exists.
+
+    PhysiCell needs at least one substrate, so the library inserts one named
+    ``substrate`` while none is configured; it is not part of the model.
+    """
+    removed = []
+    for placeholder, origin in list(session.substrate_origins.items()):
+        if origin != "library_default" or placeholder == keep:
+            continue
+        if placeholder not in session.config.substrates.get_substrates():
+            continue
+        if _substrate_is_referenced(session.config, placeholder):
+            continue
+        session.config.substrates.remove_substrate(placeholder)
+        session.substrate_origins.pop(placeholder, None)
+        session.loaded_substrates = [n for n in session.loaded_substrates if n != placeholder]
+        removed.append(placeholder)
+    return removed
+
+
 @tool(
     title="Add PhysiCell substrate",
     annotations=_DESTRUCTIVE_TOOL,
@@ -1361,6 +1403,8 @@ def add_single_substrate(
             session.config.substrates.set_dirichlet_boundary(name, boundary, True, dirichlet_value)
         dirichlet_boundaries = boundaries
     
+    removed_placeholders = _drop_unused_library_default_substrates(session, keep=name)
+
     # Update session counters
     session.substrates_count = len(session.config.substrates.get_substrates())
     session.substrate_origins[name] = "explicit_configuration"
@@ -1368,6 +1412,8 @@ def add_single_substrate(
     
     # Format result
     result = f"**Substrate added:** {substrate_name}\n"
+    for placeholder in removed_placeholders:
+        result += f"- Removed the unused library placeholder substrate '{placeholder}'.\n"
     result += f"- Diffusion: {diffusion_coefficient:g} μm²/min\n"
     result += f"- Decay: {decay_rate:g} min⁻¹\n"
     result += f"- Initial: {initial_condition:g} {units}\n"
@@ -1377,6 +1423,10 @@ def add_single_substrate(
     result += f"**Next step:** Use `add_single_cell_type()` to add cancer cells, immune cells, etc."
     
     return result
+
+# PhysiBoSS reads an output link's steepness as 10 when the element is absent.
+PHYSIBOSS_DEFAULT_STEEPNESS = 10
+
 
 def _zero_cycle_warning(config, cell_type: str) -> Optional[str]:
     """Warn when every stored cycle transition rate of a cell type is zero."""
@@ -2228,7 +2278,7 @@ def add_physiboss_output_link(
     base_value: float = Field(default=0.0, allow_inf_nan=False, description="Mapping base value; its effect depends on the selected action."),
     smoothing: int = Field(default=0, ge=0, description="Smoothing level (0 = no smoothing)."),
     session_id: Optional[NonEmptyString] = Field(default=None, description="Session to use. Omit to use the active session."),
-    steepness: Annotated[int | None, Field(ge=0, description="Optional nonnegative integer Hill exponent (the supported engine reads an integer); omission preserves its default.")] = None,
+    steepness: Annotated[int | None, Field(ge=0, description="Optional nonnegative integer Hill exponent (the supported engine reads an integer); omitted, PhysiBoSS's default 10 is written.")] = None,
 ) -> CellConfigurationResult:
     """Map a Boolean node to a cell behavior and return the stored mapping.
 
@@ -2249,7 +2299,8 @@ def add_physiboss_output_link(
             value=value,
             base_value=base_value,
             smoothing=smoothing,
-            **({"steepness": steepness} if steepness is not None else {}),
+            # Written explicitly so the file states the value PhysiBoSS uses.
+            steepness=steepness if steepness is not None else PHYSIBOSS_DEFAULT_STEEPNESS,
         )
         
         after_revision = configuration_revision(candidate)
@@ -2454,7 +2505,7 @@ def export_xml_configuration(
             cell_types = [f"cell_type_{i+1}" for i in range(session.cell_types_count)]
         
         # Export XML configuration to session artifact directory
-        xml_content = session.config.generate_xml()
+        xml_content = export_xml(session.config)
         with open(out_path, 'w') as f:
             f.write(xml_content)
 
@@ -2544,6 +2595,14 @@ def export_cell_rules_csv(
     try:
         # Export using the CellRulesModule API to the session artifact directory
         session.config.cell_rules.generate_csv(out_path)
+        normalize_csv_line_endings(out_path)
+
+        # A disabled placeholder for the same file (left by an XML round trip)
+        # would make the XML declare the file twice.
+        rulesets = getattr(session.config.cell_rules, "rulesets", None) or {}
+        for name, ruleset in list(rulesets.items()):
+            if name != "default" and not ruleset.get("enabled") and ruleset.get("filename") == filename:
+                del rulesets[name]
 
         # Register the ruleset so the XML references the correct relative path.
         # PhysiCell standard layout: XML in project root, CSV in ./config/

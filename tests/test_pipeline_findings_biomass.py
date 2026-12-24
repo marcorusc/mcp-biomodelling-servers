@@ -115,3 +115,28 @@ def test_versions_reported_at_start_and_change_warned_on_restore(manager):  # no
     assert restored.version_warnings == [
         f"biomass was 0.0.1 when this session was created and is {created.versions['biomass']} now"
     ]
+
+
+def test_each_value_is_assigned_once_in_generated_code(manager):  # noqa: F811
+    import ast
+
+    sid = server.create_session().session_id
+    server.import_text(ENZYME, session_id=sid)
+    server.configure_model(ModelConfiguration(parameters={"kf1": Quantity(value=0.004)}), sid)
+    generated = server.generate_model(session_id=sid)
+    ode = next((manager.directory(sid) / generated.revision).rglob("ode.py"))
+    functions = {n.name: n for n in ast.walk(ast.parse(ode.read_text())) if isinstance(n, ast.FunctionDef)}
+    targets = [ast.unparse(n.targets[0]) for n in functions["param_values"].body if isinstance(n, ast.Assign)]
+    assert targets.count("x[C.kf1]") == 1
+    assert "x[C.kf1] = 0.004" in ast.unparse(functions["param_values"])
+
+
+def test_closing_the_default_does_not_switch_to_another_session(manager):  # noqa: F811
+    other = manager.create(set_as_default=False).session_id
+    default = manager.create().session_id
+    manager.close(None)
+    with pytest.raises(ValueError, match=f"default BioMASS session {default} was closed"):
+        with manager.use(None):
+            pass
+    with manager.use(other) as sess:
+        assert sess.session_id == other

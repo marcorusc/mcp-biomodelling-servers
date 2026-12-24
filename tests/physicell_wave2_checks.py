@@ -253,3 +253,26 @@ def test_rule_can_apply_to_dead_cells():
     assert "Applies to dead cells: yes" in text("add_single_cell_rule", sid, apply_to_dead=True, **rule)
     stored = session_manager.get_session(sid).config.cell_rules.get_rules()
     assert [r["apply_to_dead"] for r in stored] == [0, 1]
+
+
+def test_exports_drop_library_placeholders(tmp_path, monkeypatch):
+    sid = _create_session()
+    call("create_simulation_domain", sid, domain_x=100, domain_y=100)
+    reply = text("add_single_substrate", sid, substrate_name="oxygen",
+                 diffusion_coefficient=1e5, decay_rate=0.1, initial_condition=38)
+    session = session_manager.get_session(sid)
+    assert list(session.config.substrates.get_substrates()) == ["oxygen"]
+    assert "placeholder substrate 'substrate'" in reply
+    for name in ("a", "b"):
+        text("add_single_cell_type", sid, cell_type_name=name)
+    text("add_single_cell_rule", sid, cell_type="a", signal="oxygen",
+         direction="increases", behavior="apoptosis")
+    root = ET.parse(call("export_xml_configuration", sid)["file"]["path"]).getroot()
+    assert root.get("version") == "1.14.2"
+    affinities = {e.get("name") for e in root.iter("cell_adhesion_affinity")}
+    assert affinities == {"a", "b"}
+    for _ in range(2):
+        rules = Path(call("export_cell_rules_csv", sid)["file"]["path"])
+    assert b"\r" not in rules.read_bytes()
+    rulesets = session.config.cell_rules.rulesets.values()
+    assert sum(1 for r in rulesets if r.get("filename") == "cell_rules.csv") == 1

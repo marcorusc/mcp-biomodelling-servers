@@ -175,6 +175,7 @@ class NeKoSessionManager:
     def __init__(self, max_sessions: int = 15) -> None:
         self._sessions: dict[str, NeKoSession] = {}
         self._default_session_id: str | None = None
+        self._retired_default_id: str | None = None
         self._lock = RLock()
         self._condition = Condition(self._lock)
         self._max_sessions = max_sessions
@@ -194,7 +195,10 @@ class NeKoSessionManager:
         self._sessions.pop(session.session_id, None)
         session._retired = True
         if self._default_session_id == session.session_id:
-            self._default_session_id = next(iter(self._sessions), None)
+            # Never fall back to another session's model: calls without a
+            # session_id fail until a default is chosen again.
+            self._default_session_id = None
+            self._retired_default_id = session.session_id if self._sessions else None
 
     def _create_session_unlocked(self, *, set_as_default: bool) -> str:
         if len(self._sessions) >= self._max_sessions:
@@ -218,6 +222,7 @@ class NeKoSessionManager:
         self._sessions[sid] = NeKoSession(session_id=sid)
         if set_as_default or self._default_session_id is None:
             self._default_session_id = sid
+            self._retired_default_id = None
         return sid
 
     def create_session(self, set_as_default: bool = True) -> str:
@@ -273,6 +278,11 @@ class NeKoSessionManager:
 
             if session_id is not None:
                 raise KeyError(f"Unknown NeKo session: {session_id}")
+            if self._retired_default_id is not None:
+                raise KeyError(
+                    f"The default NeKo session {self._retired_default_id} was closed or "
+                    "evicted. Pass session_id, set another default, or create a session."
+                )
 
             new_id = self._create_session_unlocked(set_as_default=True)
             return self._sessions[new_id]
@@ -320,6 +330,7 @@ class NeKoSessionManager:
             resolved_id = self._resolve_session_id(session_id)
             if resolved_id is not None:
                 self._default_session_id = resolved_id
+                self._retired_default_id = None
                 return True
             return False
 

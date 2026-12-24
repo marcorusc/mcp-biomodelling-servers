@@ -4,6 +4,7 @@ import json
 import logging
 import os
 import sys
+from contextvars import ContextVar
 from importlib.metadata import PackageNotFoundError, version as package_version
 from pathlib import Path
 from threading import Lock
@@ -30,6 +31,7 @@ from mcp_biomodelling_servers.handoff import (
     NeKoHandoffExportResult,
     NeKoToMaBoSSHandoffManifest,
     bnet_node_names,
+    compact_result_manifests,
     handoff_artifact,
     verify_handoff_artifact,
     write_handoff_manifest,
@@ -160,6 +162,29 @@ from mcp.types import CallToolResult
 
 logger = logging.getLogger(__name__)
 _stdout_capture_lock = Lock()
+_path_output: ContextVar[io.StringIO | None] = ContextVar("neko_path_output", default=None)
+
+
+class _ContextRoutedStdout:
+    """Send this call's prints to its buffer and every other thread's to stdout.
+
+    nekomata prints paths instead of returning them. Swapping ``sys.stdout``
+    for a plain buffer would also capture whatever other tools print meanwhile.
+    """
+
+    def __init__(self, fallback):
+        self._fallback = fallback
+
+    def write(self, text):
+        target = _path_output.get()
+        return (target if target is not None else self._fallback).write(text)
+
+    def flush(self):
+        target = _path_output.get()
+        (target if target is not None else self._fallback).flush()
+
+    def __getattr__(self, name):
+        return getattr(self._fallback, name)
 
 # Imported on first use: importing nekomata contacts OmniPath (see the module).
 Exports = DeferredAttribute("neko._outputs.exports", "Exports")
@@ -941,6 +966,7 @@ def export_neko_handoff(
             manifest=manifest,
             created_files=[str(path) for path in created_paths],
         )
+        compact_result_manifests(payload, "manifest")
     except Exception:
         for path in reversed(created_paths):
             try:
@@ -1098,9 +1124,10 @@ def find_paths(
     with _stdout_capture_lock:
         buffer = io.StringIO()
         old_stdout = sys.stdout
+        token = _path_output.set(buffer)
         try:
             # NeKo currently prints paths instead of returning them.
-            sys.stdout = buffer
+            sys.stdout = _ContextRoutedStdout(old_stdout)
             network.print_my_paths(source, target, maxlen=maxlen)
 
             raw_output = buffer.getvalue().strip()
@@ -1143,6 +1170,7 @@ def find_paths(
             raise RuntimeError(f"Unable to find paths: {e}") from e
         finally:
             sys.stdout = old_stdout
+            _path_output.reset(token)
             buffer.close()
 
 @tool(

@@ -43,6 +43,32 @@ def write_json(name: str, value: object) -> None:
     )
 
 
+def _sole_numeric_default(function, target: str, names: str, name: str):
+    """The generated ``target[names.name] = <number>`` line, when replacing it is exact.
+
+    Only when it is the one statement that mentions the symbol, so no
+    constraint or later line reads or rewrites it in between.
+    """
+    reference = f"{target}[{names}.{name}]"
+    symbol = f"{names}.{name}"
+    found = None
+    for statement in function.body:
+        if isinstance(statement, ast.Return) or symbol not in ast.unparse(statement):
+            continue
+        if (
+            found is None
+            and isinstance(statement, ast.Assign)
+            and len(statement.targets) == 1
+            and ast.unparse(statement.targets[0]) == reference
+            and isinstance(statement.value, ast.Constant)
+            and isinstance(statement.value.value, (int, float))
+        ):
+            found = statement
+            continue
+        return None
+    return found
+
+
 def apply_values(
     path: Path, parameters: dict, initials: dict, known_parameters: list, species: list
 ) -> None:
@@ -70,7 +96,12 @@ def apply_values(
             assignment = ast.parse(
                 f"{target}[{names}.{name}] = {quantity['value']!r}"
             ).body[0]
-            node.body.insert(node.body.index(return_node), assignment)
+            default = _sole_numeric_default(node, target, names, name)
+            if default is not None:
+                # Same result as appending, without a second assignment in ode.py.
+                default.value = assignment.value
+            else:
+                node.body.insert(node.body.index(return_node), assignment)
     path.write_text(
         ast.unparse(ast.fix_missing_locations(tree)) + "\n", encoding="utf-8"
     )

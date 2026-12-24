@@ -39,6 +39,7 @@ from mcp_biomodelling_servers.handoff import (
     PhysiCellTarget,
     bnd_node_names,
     bnet_node_names,
+    compact_result_manifests,
     handoff_artifact,
     load_handoff_manifest,
     verify_handoff_artifact,
@@ -122,7 +123,7 @@ from .scientific_outputs import (
     MaBoSSSimulationRunResult,
     MaBoSSTrajectoryPlotResult,
 )
-from .session_manager import ensure_session, session_manager
+from .session_manager import discard_engine_files, ensure_session, session_manager
 from .tools.guidance import (
     maboss_agent_manual_resource,
     maboss_workflow_prompt,
@@ -560,6 +561,7 @@ def import_neko_handoff(
             output_nodes=output_nodes,
             requires_output_selection=not output_nodes,
         )
+        compact_result_manifests(payload, "source_manifest")
     except Exception:
         _rollback_artifacts(created_paths)
         raise
@@ -570,6 +572,7 @@ def import_neko_handoff(
         str(cfg_path),
         upstream_neko_manifest_path=str(source_manifest_path),
     )
+    sess.output_order = list(output_nodes)
     output_guidance = (
         "Applied outputs: " + ", ".join(output_nodes)
         if output_nodes
@@ -845,6 +848,7 @@ async def run_simulation(
                     raise RuntimeError(f"Engine exit code {run_result._err}: {getattr(run_result, 'error_detail', '')}")
             except Exception as exc:
                 diagnostic = record_failure(art_dir, sess.session_id, "engine", exc, revision, run_result)
+                discard_engine_files(run_result)
                 raise RuntimeError(f"MaBoSS engine failed; incomplete record: {diagnostic}: {exc}") from exc
             try:
                 manifest_path = _preserve_simulation_result(
@@ -853,6 +857,7 @@ async def run_simulation(
                 manifest = json.loads(manifest_path.read_text())
             except Exception as exc:
                 diagnostic = record_failure(art_dir, sess.session_id, "persistence", exc, revision, run_result)
+                discard_engine_files(run_result)
                 raise RuntimeError(f"Engine finished, but persistence failed; do not rerun automatically. Incomplete record: {diagnostic}: {exc}") from exc
             sess.set_result(run_result)
             sess.latest_run_id = manifest["run_id"]
@@ -1072,10 +1077,7 @@ def export_maboss_handoff(
         raise ValueError(
             "The loaded MaBoSS simulation must contain unique Boolean nodes."
         )
-    output_nodes = [
-        str(node)
-        for node in sess.sim.network.get_output()
-    ]
+    output_nodes = sess.ordered_outputs()
     if not output_nodes:
         raise RuntimeError(
             "No MaBoSS output nodes are selected. Call "
@@ -1313,6 +1315,7 @@ def export_maboss_handoff(
             manifest=manifest,
             created_files=[str(path) for path in created_paths],
         )
+        compact_result_manifests(payload, "manifest")
     except Exception:
         _rollback_artifacts(created_paths)
         raise
@@ -1753,8 +1756,9 @@ def set_maboss_output_nodes(
     try:
         logger.info("Previous output nodes: %s", sess.sim.network.get_output())
         sess.sim.network.set_output(output_nodes)
+        sess.output_order = list(dict.fromkeys(output_nodes))
         logger.info("Updated output nodes: %s", sess.sim.network.get_output())
-        return f"Output nodes set successfully: {sess.sim.network.get_output()}"
+        return f"Output nodes set successfully: {sess.ordered_outputs()}"
     except Exception as e:
         logger.exception("Error setting MaBoSS output nodes")
         raise RuntimeError(f"Error setting MaBoSS output nodes: {e}") from e
@@ -1937,22 +1941,26 @@ async def simulate_mutation(
                 art_dir = get_artifact_dir(_SERVER_ROOT, sess.session_id)
                 mutation_result = None
                 try:
-                    mutation_result = mutated_simulation.run()
-                    if getattr(mutation_result, "_err", 0):
-                        raise RuntimeError(f"Engine exit code {mutation_result._err}: {getattr(mutation_result, 'error_detail', '')}")
-                except Exception as exc:
-                    diagnostic = record_failure(art_dir, sess.session_id, "engine", exc, revision, mutation_result)
-                    raise RuntimeError(f"Mutant engine failed; incomplete record: {diagnostic}: {exc}") from exc
-                try:
-                    manifest_path = _preserve_simulation_result(
-                        mutation_result, art_dir, sess.session_id, model_revision=revision,
-                        kind="mutant", mutations=dict(zip(node_list, state_list, strict=True)),
-                        configuration=config)
-                except Exception as exc:
-                    diagnostic = record_failure(art_dir, sess.session_id, "persistence", exc, revision, mutation_result)
-                    raise RuntimeError(f"Mutant finished but persistence failed; do not rerun automatically. Incomplete record: {diagnostic}: {exc}") from exc
-                manifest = json.loads(manifest_path.read_text())
-                return sess.session_id, manifest, manifest_path
+                    try:
+                        mutation_result = mutated_simulation.run()
+                        if getattr(mutation_result, "_err", 0):
+                            raise RuntimeError(f"Engine exit code {mutation_result._err}: {getattr(mutation_result, 'error_detail', '')}")
+                    except Exception as exc:
+                        diagnostic = record_failure(art_dir, sess.session_id, "engine", exc, revision, mutation_result)
+                        raise RuntimeError(f"Mutant engine failed; incomplete record: {diagnostic}: {exc}") from exc
+                    try:
+                        manifest_path = _preserve_simulation_result(
+                            mutation_result, art_dir, sess.session_id, model_revision=revision,
+                            kind="mutant", mutations=dict(zip(node_list, state_list, strict=True)),
+                            configuration=config)
+                    except Exception as exc:
+                        diagnostic = record_failure(art_dir, sess.session_id, "persistence", exc, revision, mutation_result)
+                        raise RuntimeError(f"Mutant finished but persistence failed; do not rerun automatically. Incomplete record: {diagnostic}: {exc}") from exc
+                    manifest = json.loads(manifest_path.read_text())
+                    return sess.session_id, manifest, manifest_path
+                finally:
+                    # Preserved or recorded as a failure: the engine folder is no longer read.
+                    discard_engine_files(mutation_result)
             except (ValueError, RuntimeError):
                 raise
             except Exception as exc:

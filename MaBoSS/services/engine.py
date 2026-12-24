@@ -22,8 +22,9 @@ REJECTED = 2
 
 
 def _engine_call(simulation, action: str, directory: Path) -> subprocess.CompletedProcess:
-    (directory / "input.bnd").write_text(str(simulation.network), encoding="utf-8")
-    (directory / "input.cfg").write_text(simulation.str_cfg(), encoding="utf-8")
+    # Same bytes as pyMaBoSS print_bnd/print_cfg, which the exports and the model revision use.
+    (directory / "input.bnd").write_text(str(simulation.network) + "\n", encoding="utf-8")
+    (directory / "input.cfg").write_text(simulation.str_cfg() + "\n", encoding="utf-8")
     return subprocess.run(
         [sys.executable, str(WORKER), action, str(directory), simulation.get_cmaboss().__name__],
         capture_output=True, text=True, check=False,
@@ -49,6 +50,7 @@ def install(pymaboss) -> None:
             self._bnd = str(path / "input.bnd")
             self._cfg = str(path / "input.cfg")
             self._err = completed.returncode
+            self.engine_directory = path
             self.error_detail = _describe(completed) if completed.returncode else ""
 
     def check(self, command=None):

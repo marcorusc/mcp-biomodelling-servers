@@ -3,6 +3,8 @@ import importlib.util
 import time
 from pathlib import Path
 
+import pytest
+
 
 def _load(name: str):
     """Load a session_manager module by server name with a unique module alias."""
@@ -248,12 +250,16 @@ class TestSessionManager:
         assert mgr.delete_session(sid[:8]) is True
         assert mgr.get_session(sid) is None
 
-    def test_delete_default_promotes_next(self):
+    def test_delete_default_never_switches_to_another_session(self):
         mgr = self._fresh()
         sid1 = mgr.create_session()
         sid2 = mgr.create_session()
         mgr.delete_session(sid2)
-        assert mgr.get_default_session_id() == sid1
+        assert mgr.get_default_session_id() is None
+        with pytest.raises(ValueError, match=f"default PhysiCell session {sid2} was closed"):
+            mgr.ensure_session()
+        assert mgr.set_default_session(sid1) is True
+        assert mgr.ensure_session().session_id == sid1
 
     def test_delete_unknown_returns_false(self):
         mgr = self._fresh()
