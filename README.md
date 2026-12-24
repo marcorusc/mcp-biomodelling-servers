@@ -7,6 +7,7 @@
 
 [![PyPI](https://img.shields.io/pypi/v/mcp-biomodelling-servers?cacheSeconds=300)](https://pypi.org/project/mcp-biomodelling-servers/)
 [![MCP Registry](https://img.shields.io/badge/MCP_Registry-active-brightgreen)](https://registry.modelcontextprotocol.io)
+[![PyPI Downloads](https://static.pepy.tech/personalized-badge/mcp-biomodelling-servers?period=total&units=INTERNATIONAL_SYSTEM&left_color=BLACK&right_color=GREEN&left_text=downloads)](https://pepy.tech/projects/mcp-biomodelling-servers)
 
 This package provides four stateful
 [Model Context Protocol](https://modelcontextprotocol.io/) servers for
