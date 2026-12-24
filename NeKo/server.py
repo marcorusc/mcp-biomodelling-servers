@@ -22,6 +22,7 @@ from mcp_biomodelling_servers.artifact_manager import (
     safe_artifact_path,
     write_session_meta,
 )
+from mcp_biomodelling_servers.versions import package_versions, versions_line
 from mcp_biomodelling_servers.handoff import (
     HandoffNetwork,
     HandoffPackage,
@@ -938,6 +939,7 @@ def export_neko_handoff(
             session_id=sess.session_id,
             manifest_file=manifest_reference,
             manifest=manifest,
+            created_files=[str(path) for path in created_paths],
         )
     except Exception:
         for path in reversed(created_paths):
@@ -1507,14 +1509,16 @@ def create_session(
     """
     with session_manager.create_session_scope(set_as_default=False) as sess:
         sid = sess.session_id
+        versions = package_versions("NeKo")
         write_session_meta(
             _SERVER_ROOT,
             sid,
             server_name="NeKo",
             label=label,
+            versions=versions,
         )
     label_info = f" ({label})" if label else ""
-    return f"Created session: {sid}{label_info}"
+    return f"Created session: {sid}{label_info}\n{versions_line(versions)}"
 
 @tool(
     title="List active sessions",

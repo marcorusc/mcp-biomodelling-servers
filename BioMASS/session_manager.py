@@ -16,7 +16,25 @@ from mcp_biomodelling_servers.artifact_manager import (
     write_session_meta,
 )
 
+from mcp_biomodelling_servers.versions import package_versions
+
 from .outputs import ModelDocument
+
+
+VERSIONS_FILENAME = "session_versions.json"
+
+
+def _read_versions(directory: Path) -> dict[str, str] | None:
+    path = directory / VERSIONS_FILENAME
+    if path.is_symlink() or not path.is_file():
+        return None
+    try:
+        recorded = json.loads(path.read_text(encoding="utf-8"))
+    except (OSError, ValueError):
+        return None
+    if not isinstance(recorded, dict):
+        return None
+    return {str(k): str(v) for k, v in recorded.items()}
 
 
 @dataclass
@@ -26,6 +44,7 @@ class BioMASSSession:
     created_at: float = field(default_factory=time.time)
     last_accessed: float = field(default_factory=time.time)
     lock: RLock = field(default_factory=RLock, repr=False)
+    recorded_versions: dict[str, str] | None = None
 
 
 class BioMASSSessionManager:
@@ -55,6 +74,10 @@ class BioMASSSessionManager:
             self.directory(sess.session_id)
             write_session_meta(
                 self.root, sess.session_id, server_name="BioMASS", label=label
+            )
+            # Its own file: BioMASS 2.6.0 rejects unknown keys in session_meta.json.
+            (self.directory(sess.session_id) / VERSIONS_FILENAME).write_text(
+                json.dumps(package_versions("BioMASS"), indent=2), encoding="utf-8"
             )
             self.save(sess, sess.document)
             self.sessions[sess.session_id] = sess
@@ -119,7 +142,7 @@ class BioMASSSessionManager:
             document = ModelDocument.model_validate_json(
                 (directory / "session.json").read_bytes()
             )
-            sess = BioMASSSession(sid, document)
+            sess = BioMASSSession(sid, document, recorded_versions=_read_versions(directory))
             self.sessions[sid] = sess
             self.default = sid
             return sess

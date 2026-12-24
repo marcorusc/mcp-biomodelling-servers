@@ -2,6 +2,7 @@
 
 import asyncio
 import base64
+import hashlib
 import inspect
 import json
 from collections.abc import Coroutine
@@ -792,6 +793,7 @@ def test_bnet_conversion_returns_structured_artifact_metadata(
         "suffix": ".bnd",
         "media_type": "text/plain",
         "size_bytes": 7,
+        "sha256": hashlib.sha256((artifact_dir / "output.bnd").read_bytes()).hexdigest(),
     }
     assert result.structured_content["cfg_file"]["name"] == "output.cfg"
     assert result.structured_content["cfg_file"]["size_bytes"] == 15
@@ -2031,3 +2033,30 @@ def test_resource_waits_for_same_session_simulation(
 
     assert tool_result.is_error is False
     assert simulation.nodes_read.is_set() is True
+
+
+def test_create_session_reports_versions_once() -> None:
+    result = _run(_call_tool("create_session"))
+
+    assert result.is_error is False
+    text = result.content[0].text
+    assert text.count("Versions: ") == 1
+    assert "maboss " in text and "cmaboss " in text
+
+
+def test_mutant_nb_mutable_is_reported_as_resolved() -> None:
+    import maboss
+
+    from MaBoSS.services.model import effective_parameters, inspect_nodes
+
+    nodes = [maboss.Node("A", "!B", "@logic ? 1.0 : 0.0", "@logic ? 0.0 : 1.0"),
+             maboss.Node("B", "A", "@logic ? 1.0 : 0.0", "@logic ? 0.0 : 1.0")]
+    sim = maboss.Simulation(maboss.Network(nodes))
+    assert "$nb_mutable" not in effective_parameters(sim)
+    mutant = sim.copy()
+    mutant.mutate("A", "OFF")
+    record = inspect_nodes(mutant, ["A"])[0]
+    assert record["unresolved_parameters"] == []
+    assert record["parameters"]["$nb_mutable"] == 1
+    assert effective_parameters(mutant)["$nb_mutable"] == 1
+    assert "$nb_mutable = 1;" in mutant.str_cfg()

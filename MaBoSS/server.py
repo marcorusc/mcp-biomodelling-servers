@@ -26,6 +26,7 @@ from mcp_biomodelling_servers.artifact_manager import (
     list_artifact_sessions as _list_artifact_sessions_on_disk,
 )
 from mcp_biomodelling_servers import __version__
+from mcp_biomodelling_servers.versions import package_versions, versions_line
 from mcp_biomodelling_servers.handoff import (
     HandoffNetwork,
     HandoffPackage,
@@ -213,9 +214,13 @@ def create_session(
         set_as_default=set_as_default,
     ) as session:
         sid = session.session_id
-        write_session_meta(_SERVER_ROOT, sid, server_name="MaBoSS", label=label)
+        versions = package_versions("MaBoSS")
+        write_session_meta(_SERVER_ROOT, sid, server_name="MaBoSS", label=label, versions=versions)
     label_info = f" ({label})" if label else ""
-    return f"Session created: {sid}{label_info}" + (" (set as default)" if set_as_default else "")
+    return (
+        f"Session created: {sid}{label_info}" + (" (set as default)" if set_as_default else "")
+        + f"\n{versions_line(versions)}"
+    )
 
 
 @tool(
@@ -1306,6 +1311,7 @@ def export_maboss_handoff(
             session_id=sess.session_id,
             manifest_file=manifest_file,
             manifest=manifest,
+            created_files=[str(path) for path in created_paths],
         )
     except Exception:
         _rollback_artifacts(created_paths)

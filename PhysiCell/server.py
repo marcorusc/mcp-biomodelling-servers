@@ -30,6 +30,7 @@ from mcp_biomodelling_servers.artifact_manager import (
     safe_artifact_path,
     write_session_meta,
 )
+from mcp_biomodelling_servers.versions import package_versions, versions_line
 from mcp_biomodelling_servers.handoff import (
     PhysiCellHandoffImportResult,
 )
@@ -518,17 +519,20 @@ def create_session(
         session_name=session_name,
     ) as session:
         session_id = session.session_id
+        versions = package_versions("PhysiCell")
         write_session_meta(
             _SERVER_ROOT,
             session_id,
             server_name="PhysiCell",
             label=session_name,
+            versions=versions,
         )
 
-    result = f"**Session created:** {session_id[:8]}..."
+    result = f"**Session created:** {session_id}"
     if session_name:
         result += f" ({session_name})"
     result += "\n"
+    result += f"{versions_line(versions)}\n"
     result += f"**Next steps:**\n"
     result += f"1. `analyze_biological_scenario()` - Set your biological context\n"
     result += f"2. `create_simulation_domain()` - Define spatial framework\n"
@@ -1374,6 +1378,21 @@ def add_single_substrate(
     
     return result
 
+def _zero_cycle_warning(config, cell_type: str) -> Optional[str]:
+    """Warn when every stored cycle transition rate of a cell type is zero."""
+    try:
+        cycle = config.cell_types.cell_types[cell_type]["phenotype"]["cycle"]
+        rates = [float(t["rate"]) for t in cycle.get("transition_rates", []) if "rate" in t]
+    except (AttributeError, KeyError, TypeError, ValueError):
+        return None
+    if not rates or any(rate != 0 for rate in rates):
+        return None
+    return (
+        f"Warning: every cycle transition rate of '{cell_type}' is 0 1/min, so these cells "
+        "never divide. Set rates with `configure_cell_parameters(cycle_transitions=...)`."
+    )
+
+
 @tool(
     title="Add PhysiCell cell type",
     annotations=_DESTRUCTIVE_TOOL,
@@ -1414,6 +1433,9 @@ def add_single_cell_type(
     # Format result
     result = f"**Cell type added:** {cell_type_name}\n"
     result += f"- Cycle model: {cycle_model}\n"
+    warning = _zero_cycle_warning(session.config, cell_type_name)
+    if warning:
+        result += f"- {warning}\n"
     result += f"- Progress: {session.get_progress_percentage():.0f}%\n"
     result += f"**Next step:** Use `add_single_cell_rule()` to create cell behavior rules.\n"
     result += f"First, use `list_all_available_signals()` and `list_all_available_behaviors()` to see options."
@@ -1919,6 +1941,7 @@ def add_single_cell_rule(
     half_max: float = Field(default=0.5, gt=0, allow_inf_nan=False, description="Signal level at which the behavior is halfway between its base value and the saturation value."),
     hill_power: float = Field(default=4.0, gt=0, allow_inf_nan=False, description="Hill coefficient controlling the sharpness of the dose-response curve (typical: 1–8)."),
     session_id: Optional[NonEmptyString] = Field(default=None, description="Session to use. Omit to use the active session."),
+    apply_to_dead: bool = Field(default=False, description="Also apply the rule to dead cells."),
 ) -> str:
     """Add a signal-behaviour rule that makes cells respond to environmental cues.
 
@@ -1959,7 +1982,7 @@ def add_single_cell_rule(
             saturation_value=saturation_value,
             half_max=half_max,
             hill_power=hill_power,
-            apply_to_dead=0
+            apply_to_dead=int(apply_to_dead)
         )
     
     # Update session counters
@@ -1976,6 +1999,8 @@ def add_single_cell_rule(
     result += f"- Saturation value: {saturation_value}\n"
     result += f"- Half-max: {half_max}\n"
     result += f"- Hill power: {hill_power}\n"
+    if apply_to_dead:
+        result += "- Applies to dead cells: yes\n"
     result += f"- Progress: {session.get_progress_percentage():.0f}%\n"
     
     # Check if ready for export based on core components (not arbitrary percentage)
@@ -2341,8 +2366,11 @@ def _format_simulation_summary(session: Optional[SessionState]) -> str:
     progress = session.get_progress_percentage()
     
     result = f"## Simulation Summary\n\n"
-    result += f"**Session:** {session.session_id[:8]}...\n"
+    result += f"**Session:** {session.session_id}\n"
     result += f"**Progress:** {progress:.0f}%\n\n"
+    cycle_warnings = [w for w in (_zero_cycle_warning(session.config, name) for name in cell_types) if w]
+    if cycle_warnings:
+        result += "".join(f"{w}\n" for w in cycle_warnings) + "\n"
     
     if session.scenario_context:
         result += f"**Scenario:** {session.scenario_context}\n\n"

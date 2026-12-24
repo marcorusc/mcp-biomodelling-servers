@@ -92,6 +92,16 @@ class BioMASSStateResult(StructuredOutputModel):
     coverage: Coverage
 
 
+class BioMASSSessionStartResult(BioMASSStateResult):
+    versions: dict[str, str] = Field(
+        description="Running package versions."
+    )
+    version_warnings: list[str] = Field(
+        default_factory=list,
+        description="Recorded versions that differ from the running ones.",
+    )
+
+
 class BioMASSSessionSummary(StructuredOutputModel):
     session_id: str
     created_at: float

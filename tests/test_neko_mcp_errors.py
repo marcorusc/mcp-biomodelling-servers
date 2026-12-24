@@ -340,6 +340,8 @@ def test_create_session_is_successful() -> None:
     result = _run(_call_tool("create_session"))
 
     assert result.is_error is False
+    assert "\nVersions: mcp-biomodelling-servers " in result.content[0].text
+    assert "nekomata " in result.content[0].text
 
 
 def test_session_discovery_tools_publish_structured_output_schemas() -> None:

@@ -424,6 +424,10 @@ class NeKoHandoffExportResult(StructuredOutputModel):
     session_id: NonEmptyString
     manifest_file: HandoffArtifact
     manifest: NeKoToMaBoSSHandoffManifest
+    created_files: list[NonEmptyString] = Field(
+        default_factory=list,
+        description="Every file this export wrote.",
+    )
 
     @model_validator(mode="after")
     def validate_export_result(self) -> NeKoHandoffExportResult:
@@ -600,6 +604,10 @@ class MaBoSSHandoffExportResult(StructuredOutputModel):
     session_id: NonEmptyString
     manifest_file: HandoffArtifact
     manifest: MaBoSSToPhysiCellHandoffManifest
+    created_files: list[NonEmptyString] = Field(
+        default_factory=list,
+        description="Every file this export wrote.",
+    )
 
     @model_validator(mode="after")
     def validate_export_result(self) -> MaBoSSHandoffExportResult:
@@ -920,7 +928,7 @@ def handoff_artifact(
             f"{artifact_path}"
         )
     return HandoffArtifact(
-        **summary.model_dump(),
+        **summary.model_dump(exclude={"sha256"}),
         server=server,
         role=role,
         sha256=digest,

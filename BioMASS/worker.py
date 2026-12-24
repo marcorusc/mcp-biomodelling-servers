@@ -210,8 +210,24 @@ def generate(request: dict):
         "parameter_constraints": description.param_constraints,
         "line_mapping": request.get("line_mapping", {}),
     }
-    write_json("model_summary.json", summary)
+    # Recorded in the file only, so tool results stay the same size.
+    write_json("model_summary.json", {**summary, "versions": numerical_versions()})
     return description, model, summary
+
+
+def numerical_versions() -> dict:
+    return {name: version(name) for name in ("biomass", "numpy", "scipy")}
+
+
+# biomass.dynamics.solver.solve_ode defaults (biomass 0.15): LSODA, rtol = atol = 1e-8.
+SOLVER_DEFAULTS = {"method": "LSODA", "rtol": 1e-8, "atol": 1e-8}
+
+
+def solver_settings(kwargs: dict) -> dict:
+    settings = dict(SOLVER_DEFAULTS)
+    for key, value in kwargs.items():
+        settings[key] = value if isinstance(value, (str, int, float, bool)) or value is None else repr(value)
+    return settings
 
 
 def simulate(request: dict, model, summary: dict) -> dict:
@@ -232,6 +248,7 @@ def simulate(request: dict, model, summary: dict) -> dict:
         )
     observable_module = importlib.import_module("generated_model.observable")
     condition_records = []
+    solver_records = []
     species_frames = []
     observable_frames = []
     condition_names = list(model.problem.conditions)
@@ -245,14 +262,14 @@ def simulate(request: dict, model, summary: dict) -> dict:
 
         def capture(diffeq, y0, times, parameters, _captures=captures, **kwargs):
             sol = solve_ode(diffeq, y0, times, parameters, **kwargs)
-            _captures.append((sol, list(y0), list(parameters)))
+            _captures.append((sol, list(y0), list(parameters), dict(kwargs)))
             return sol
 
         observable_module.solve_ode = capture
         success = model.problem.simulate(model.pval(), model.ival())
         if success is False or len(captures) != 1 or captures[0][0] is None:
             raise RuntimeError(f"BioMASS solver failed for condition {name}.")
-        sol, actual_initials, actual_parameters = captures[0]
+        sol, actual_initials, actual_parameters, solver_kwargs = captures[0]
         if (
             not np.isfinite(sol.y).all()
             or not np.isfinite(model.problem.simulations).all()
@@ -279,6 +296,7 @@ def simulate(request: dict, model, summary: dict) -> dict:
                 ),
             }
         )
+        solver_records.append(solver_settings(solver_kwargs))
     pd.concat(species_frames).to_csv("species.csv", index=False)
     pd.concat(observable_frames).to_csv("observables.csv", index=False)
     import matplotlib.pyplot as plt
@@ -308,7 +326,9 @@ def simulate(request: dict, model, summary: dict) -> dict:
         "time_units": summary["time_units"],
         "plotted_species": model.species[:20],
     }
-    write_json("simulation.json", result)
+    # Solver settings and versions go to the file only, so the tool result stays the same size.
+    solver = solver_records[0] if all(r == solver_records[0] for r in solver_records) else solver_records
+    write_json("simulation.json", {**result, "solver": solver, "versions": numerical_versions()})
     return result
 
 

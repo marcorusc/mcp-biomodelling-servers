@@ -57,10 +57,12 @@ def expression(value: str, roots: tuple[str, ...] = ("p", "u")) -> None:
 
 
 def assignments(value: str) -> None:
+    if value.strip() == "pass":
+        return  # BioMASS's own form for a baseline condition with the model's values.
     for item in value.split(";"):
         match = re.fullmatch(r"\s*(p|init)\[([A-Za-z][A-Za-z0-9_]*)\]\s*=\s*(.+)", item)
         if not match:
-            raise ValueError("Conditions require p[name] or init[name] assignments.")
+            raise ValueError("Conditions require p[name] or init[name] assignments, or pass for a baseline.")
         identifier(match[2])
         expression(match[3], ("p", "init"))
 
@@ -209,11 +211,8 @@ def render_records(
     for condition in config.conditions:
         changes = [f"p[{k}] = {v.value!r}" for k, v in condition.parameters.items()]
         changes += [f"init[{k}] = {v.value!r}" for k, v in condition.initials.items()]
-        if not changes:
-            raise ValueError(
-                "Each condition needs at least one parameter or initial-value assignment."
-            )
-        lines.append(f"@sim condition {condition.name}: " + "; ".join(changes))
+        # BioMASS reads "pass" as a baseline condition with the model's own values.
+        lines.append(f"@sim condition {condition.name}: " + ("; ".join(changes) or "pass"))
     text = "\n".join(lines) + "\n"
     validate_text(text)
     return text, mapping

@@ -212,3 +212,44 @@ def test_portable_rules_use_stored_updates_and_keep_original_export(tmp_path):
         generated = [item for item in manifest["files"] if item.get("source") == "stored_cell_rules"]
         assert len(generated) == 1
         assert b"apoptosis" in archive.read(generated[0]["path"])
+
+
+def text(tool, sid=None, **kwargs):
+    arguments = {"session_id": sid, **kwargs} if sid else kwargs
+    result = _run(_call_tool(tool, arguments))
+    assert not result.is_error, result.content
+    return result.content[0].text
+
+
+def test_create_session_returns_full_id_and_versions():
+    from mcp_biomodelling_servers.artifact_manager import read_session_meta
+    from PhysiCell import server
+
+    reply = text("create_session")
+    sid = session_manager.list_sessions()[0].session_id
+    assert f"**Session created:** {sid}\n" in reply
+    assert "Versions: mcp-biomodelling-servers " in reply and "physicell-settings " in reply
+    assert set(read_session_meta(server._SERVER_ROOT, sid)["versions"]) == {
+        "mcp-biomodelling-servers", "physicell-settings"}
+
+
+def test_zero_cycle_rates_are_warned_only_when_all_zero():
+    sid = _create_session()
+    call("create_simulation_domain", sid, domain_x=100, domain_y=100)
+    assert "Warning" not in text("add_single_cell_type", sid, cell_type_name="cycling", cycle_model="Ki67_basic")
+    reply = text("add_single_cell_type", sid, cell_type_name="resting", cycle_model="live")
+    assert "Warning: every cycle transition rate of 'resting' is 0 1/min" in reply
+    summary = text("get_simulation_summary", sid)
+    assert f"**Session:** {sid}\n" in summary
+    assert "'resting'" in summary and "'cycling'" not in summary
+
+
+def test_rule_can_apply_to_dead_cells():
+    sid = _create_session()
+    call("create_simulation_domain", sid, domain_x=100, domain_y=100)
+    text("add_single_cell_type", sid, cell_type_name="tumour")
+    rule = {"cell_type": "tumour", "signal": "pressure", "direction": "increases", "behavior": "apoptosis"}
+    assert "dead" not in text("add_single_cell_rule", sid, **rule)
+    assert "Applies to dead cells: yes" in text("add_single_cell_rule", sid, apply_to_dead=True, **rule)
+    stored = session_manager.get_session(sid).config.cell_rules.get_rules()
+    assert [r["apply_to_dead"] for r in stored] == [0, 1]

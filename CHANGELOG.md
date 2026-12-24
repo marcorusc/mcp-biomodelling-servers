@@ -1,5 +1,37 @@
 # Changelog
 
+## Unreleased
+
+Fixes for problems found in recorded agent pipeline runs. Existing arguments
+and result fields are unchanged; additions are optional.
+
+### Added
+
+- Exported-file summaries carry the file's `sha256`.
+- NeKo and MaBoSS handoff exports list every file they wrote in
+  `created_files`, including the `.lineage.json` sidecar.
+- `create_session` on all four servers reports the server package and
+  modelling library versions once. They are recorded in `session_meta.json`
+  (BioMASS: `session_versions.json`); BioMASS `restore_session` returns
+  `version_warnings` when the running versions differ.
+- BioMASS `simulation.json` and `model_summary.json` record the solver method
+  and tolerances and the biomass, numpy and scipy versions (files only, not
+  tool results). Exported bundles pin numpy and scipy as well.
+- BioMASS `configure_model`, `set_reactions`, `import_text` and
+  `import_text_file` take an optional `expected_version` that rejects stale edits.
+- BioMASS quantities accept `origin: "calibrated"`.
+- PhysiCell `add_single_cell_rule` takes an optional `apply_to_dead`.
+- A test compares tool description and schema sizes with a committed baseline.
+
+### Fixed
+
+- BioMASS accepts a condition with no assignment as a baseline (`pass`).
+- MaBoSS run manifests report `$nb_mutable` as a resolved parameter in mutant runs.
+- PhysiCell `create_session` and the simulation summary show the full session id.
+- PhysiCell warns when every cycle transition rate of a cell type is zero.
+- PhysiCell result descriptions say that `model_revision` in configuration
+  results is the configuration hash, not the MaBoSS revision.
+
 ## 2.6.0 (2026-12-21)
 
 ### Fixed

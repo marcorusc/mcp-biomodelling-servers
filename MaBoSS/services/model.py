@@ -79,8 +79,22 @@ def require_revision(session, expected):
     return current
 
 
+def effective_parameters(sim):
+    """Parameters as pyMaBoSS writes them to the engine configuration.
+
+    pyMaBoSS keeps ``$nb_mutable`` out of ``sim.param`` and writes it as the
+    number of mutations, only when mutations exist.
+    """
+    parameters = {name: value for name, value in sim.param.items() if name != "$nb_mutable"}
+    mutations = getattr(sim, "mutations", None) or []
+    if len(mutations) > 0:
+        parameters["$nb_mutable"] = len(mutations)
+    return parameters
+
+
 def inspect_nodes(sim, names, readouts=None):
     """Report expressions and referenced values, never instantaneous rates."""
+    parameters = effective_parameters(sim)
     records = []
     for name in names:
         if name not in sim.network:
@@ -91,8 +105,8 @@ def inspect_nodes(sim, names, readouts=None):
         records.append({"node": name, "rule": node.logExp,
                         "rule_limitation": _rule_limitation(node.logExp, expressions),
                         "rate_expressions": expressions,
-                        "parameters": {ref: sim.param[ref] for ref in refs if ref in sim.param},
-                        "unresolved_parameters": [ref for ref in refs if ref not in sim.param],
+                        "parameters": {ref: parameters[ref] for ref in refs if ref in parameters},
+                        "unresolved_parameters": [ref for ref in refs if ref not in parameters],
                         "output": name in sim.network.get_output(),
                         "origin": "readout" if name in (readouts or {}) else "core",
                         "readout": (readouts or {}).get(name)})

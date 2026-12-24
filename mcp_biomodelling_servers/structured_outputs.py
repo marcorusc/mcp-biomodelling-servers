@@ -2,6 +2,7 @@
 
 from __future__ import annotations
 
+import hashlib
 from pathlib import Path
 from typing import Literal
 
@@ -164,6 +165,11 @@ class ArtifactFileSummary(StructuredOutputModel):
         ge=0,
         description="File size in bytes when the artifact remains readable.",
     )
+    sha256: str | None = Field(
+        default=None,
+        pattern=r"^[0-9a-f]{64}$",
+        description="SHA-256 of the file; null if unreadable.",
+    )
 
 
 class ArtifactFileListResult(StructuredOutputModel):
@@ -302,6 +308,22 @@ _ARTIFACT_MEDIA_TYPES = {
 }
 
 
+_MAX_SUMMARY_HASH_BYTES = 256 * 1024 * 1024
+
+
+def _file_sha256(path: Path, size_bytes: int | None) -> str | None:
+    if size_bytes is None or size_bytes > _MAX_SUMMARY_HASH_BYTES or not path.is_file():
+        return None
+    digest = hashlib.sha256()
+    try:
+        with path.open("rb") as handle:
+            for chunk in iter(lambda: handle.read(1024 * 1024), b""):
+                digest.update(chunk)
+    except OSError:
+        return None
+    return digest.hexdigest()
+
+
 def artifact_file_summary(
     path: str | Path,
     *,
@@ -321,6 +343,7 @@ def artifact_file_summary(
         suffix=suffix,
         media_type=_ARTIFACT_MEDIA_TYPES.get(suffix),
         size_bytes=size_bytes,
+        sha256=_file_sha256(artifact_path, size_bytes),
     )
 
 

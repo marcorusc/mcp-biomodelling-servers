@@ -65,7 +65,7 @@ def input_values(config, names):
 class CellConfigurationResult(StructuredOutputModel):
     server: Literal["PhysiCell"] = "PhysiCell"
     session_id: str
-    model_revision: str
+    model_revision: str = Field(description="PhysiCell configuration hash, not the MaBoSS revision.")
     cell_type: str
     changed: bool | None = Field(default=None, exclude_if=lambda value: value is None)
     stored: dict
@@ -75,7 +75,7 @@ class SimulationInputsResult(StructuredOutputModel):
     server: Literal["PhysiCell"] = "PhysiCell"
     session_id: str
     previous_revision: str
-    model_revision: str
+    model_revision: str = Field(description="PhysiCell configuration hash, not the MaBoSS revision.")
     changed: bool
     parameters: dict
     initial_cells: dict
@@ -87,7 +87,7 @@ class SimulationInputsResult(StructuredOutputModel):
 class ConfigurationBundleResult(StructuredOutputModel):
     server: Literal["PhysiCell"] = "PhysiCell"
     session_id: str
-    model_revision: str
+    model_revision: str = Field(description="PhysiCell configuration hash, not the MaBoSS revision.")
     bundle_id: str
     bundle: str
     manifest: str

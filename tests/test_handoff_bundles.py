@@ -89,6 +89,9 @@ def _neko_boolean_export(monkeypatch, neko_root):
     )
     path = result.structured_content["manifest_file"]["path"]
     assert Path(path).is_relative_to(neko_root)
+    created = result.structured_content["created_files"]
+    assert path in created and all(Path(item).is_file() for item in created)
+    assert any(item.endswith(".bnet.lineage.json") for item in created)
     assert load_handoff_manifest(path).curation_file is not None
     return path
 
@@ -165,6 +168,8 @@ def test_bundles_carry_boolean_pipeline_across_isolated_sandboxes(tmp_path, monk
         session_id=ms.session_id,
     )
     maboss_path = exported.structured_content["manifest_file"]["path"]
+    assert maboss_path in exported.structured_content["created_files"]
+    assert all(Path(item).is_file() for item in exported.structured_content["created_files"])
     downstream = load_handoff_manifest(maboss_path)
     assert downstream.parent_manifest.sha256 == neko_transfer.manifest_sha256
     assert downstream.lineage == [original.source]

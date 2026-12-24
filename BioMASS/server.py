@@ -20,6 +20,7 @@ from mcp_biomodelling_servers.handoff_bundle import (
     resolve_handoff_source,
 )
 from mcp_biomodelling_servers.ode_handoff import read_ode_handoff
+from mcp_biomodelling_servers.versions import package_versions, version_changes
 from mcp_biomodelling_servers.structured_outputs import (
     ArtifactSessionSummary,
     artifact_file_summary,
@@ -51,6 +52,7 @@ from .outputs import (
     BioMASSInventoryResult,
     BioMASSJobResult,
     BioMASSSessionListResult,
+    BioMASSSessionStartResult,
     BioMASSSessionSummary,
     BioMASSStateResult,
     BioMASSValidationResult,
@@ -81,6 +83,46 @@ def state(sess) -> BioMASSStateResult:
         session_id=sess.session_id,
         document=sess.document.model_copy(deep=True),
         coverage=coverage(sess.document),
+    )
+
+
+ExpectedVersion = Annotated[
+    int | None,
+    Field(ge=0, description="Optional document version; stale edits are rejected."),
+]
+
+
+def check_version(sess, expected_version: int | None) -> None:
+    if expected_version is not None and expected_version != sess.document.version:
+        raise ValueError(
+            f"Stale document version {expected_version}; current version is {sess.document.version}. Inspect before retrying."
+        )
+
+
+def recorded_versions(sess) -> dict[str, str] | None:
+    """Versions recorded at creation, else the BioMASS version of the current revision."""
+    if sess.recorded_versions:
+        return sess.recorded_versions
+    revision = sess.document.current_revision
+    if revision is None:
+        return None
+    try:
+        path = artifacts.revision_path(
+            session_manager.directory(sess.session_id), revision, sess.document.revisions
+        )
+        summary = json.loads((path / "model_summary.json").read_text(encoding="utf-8"))
+    except (OSError, ValueError, KeyError):
+        return None
+    recorded = summary.get("biomass_version")
+    return {"biomass": recorded} if isinstance(recorded, str) else None
+
+
+def session_start(sess, recorded: dict[str, str] | None = None) -> BioMASSSessionStartResult:
+    current = package_versions("BioMASS")
+    return BioMASSSessionStartResult(
+        **state(sess).model_dump(),
+        versions=current,
+        version_warnings=version_changes(recorded, current),
     )
 
 
@@ -121,9 +163,9 @@ def create_session(
     set_as_default: Annotated[
         bool, Field(description="Make the created session the active default.")
     ] = True,
-) -> BioMASSStateResult:
+) -> BioMASSSessionStartResult:
     """Create an isolated, durable BioMASS authoring session."""
-    return state(session_manager.create(label, set_as_default))
+    return session_start(session_manager.create(label, set_as_default))
 
 
 @tool(annotations=READ_ONLY, structured_output=True)
@@ -164,9 +206,10 @@ def restore_session(
             description="Complete UUID of a closed or previous-process artifact session."
         ),
     ],
-) -> BioMASSStateResult:
+) -> BioMASSSessionStartResult:
     """Restore authoring state from a previously created BioMASS session."""
-    return state(session_manager.restore(session_id))
+    sess = session_manager.restore(session_id)
+    return session_start(sess, recorded_versions(sess))
 
 
 @tool(annotations=WRITE, structured_output=True)
@@ -220,6 +263,7 @@ def import_text(
         Field(description="Optional biological context for standalone modelling."),
     ] = None,
     session_id: SessionID = None,
+    expected_version: ExpectedVersion = None,
 ) -> BioMASSStateResult:
     """Import or replace standalone text and its line provenance atomically.
 
@@ -228,6 +272,7 @@ def import_text(
     """
     validate_text(text)
     with session_manager.use(session_id) as sess:
+        check_version(sess, expected_version)
         if sess.document.mode == "records":
             raise ValueError(
                 "Use reaction records for a NeKo model; standalone documents require another session."
@@ -275,6 +320,7 @@ def set_reactions(
         ),
     ],
     session_id: SessionID = None,
+    expected_version: ExpectedVersion = None,
 ) -> BioMASSStateResult:
     """Replace the COMPLETE ordered reaction list, retaining prior records explicitly.
 
@@ -284,6 +330,7 @@ def set_reactions(
     Signed edges and PMID identifiers alone do not justify mechanisms or kinetics.
     """
     with session_manager.use(session_id) as sess:
+        check_version(sess, expected_version)
         if sess.document.mode == "document":
             raise ValueError(
                 "Use build_reactions to edit a standalone document in place."
@@ -326,6 +373,7 @@ def import_text_file(
         ),
     ] = None,
     session_id: SessionID = None,
+    expected_version: ExpectedVersion = None,
 ) -> BioMASSStateResult:
     """Read a Text2Model file verbatim for expansion or editing with build_reactions.
 
@@ -342,6 +390,7 @@ def import_text_file(
     text = contents.decode("utf-8")
     validate_text(text)
     with session_manager.use(session_id) as sess:
+        check_version(sess, expected_version)
         if sess.document.mode == "records":
             raise ValueError(
                 "Import a standalone document into a fresh or document session."
@@ -593,9 +642,11 @@ def configure_model(
         ),
     ],
     session_id: SessionID = None,
+    expected_version: ExpectedVersion = None,
 ) -> BioMASSStateResult:
     """Configure observables, numerical defaults, conditions, time, and unit provenance."""
     with session_manager.use(session_id) as sess:
+        check_version(sess, expected_version)
         document = sess.document.model_copy(deep=True)
         if document.mode == "empty":
             raise ValueError("Import a model first.")
@@ -859,7 +910,7 @@ def clean_generated_files(session_id: SessionID = None) -> BioMASSArtifactCleanu
         artifacts.files(directory)  # Reject symlinked trees before any deletion.
         removed = 0
         for path in directory.iterdir():
-            if path.name in ("session.json", "session_meta.json"):
+            if path.name in ("session.json", "session_meta.json", "session_versions.json"):
                 continue
             if path.is_dir():
                 removed += len(artifacts.files(path))
