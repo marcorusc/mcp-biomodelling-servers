@@ -1,0 +1,22 @@
+{
+  "BioMASS": {
+    "input_definition_bytes": 28123,
+    "output_schema_bytes": 126325,
+    "tool_count": 22
+  },
+  "MaBoSS": {
+    "input_definition_bytes": 30838,
+    "output_schema_bytes": 39362,
+    "tool_count": 26
+  },
+  "NeKo": {
+    "input_definition_bytes": 52778,
+    "output_schema_bytes": 46673,
+    "tool_count": 37
+  },
+  "PhysiCell": {
+    "input_definition_bytes": 43462,
+    "output_schema_bytes": 40449,
+    "tool_count": 36
+  }
+}
