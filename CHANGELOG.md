@@ -1,6 +1,6 @@
 # Changelog
 
-## Unreleased
+## 2.7.0 (2026-12-24)
 
 Fixes for problems found in recorded agent pipeline runs. Existing arguments
 and result fields are unchanged; additions are optional.
