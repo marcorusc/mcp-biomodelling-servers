@@ -16,10 +16,12 @@ import re
 import tempfile
 from datetime import datetime, timedelta
 from pathlib import Path
-from typing import Annotated, Literal, TypeAlias
+from typing import Annotated, ClassVar, Literal, TypeAlias
 
 from pydantic import (
     AwareDatetime,
+    BaseModel,
+    ConfigDict,
     Field,
     StringConstraints,
     TypeAdapter,
@@ -347,6 +349,7 @@ class HandoffManifestBase(StructuredOutputModel):
     lineage: list[HandoffProvenance] = Field(default_factory=list)
     biological_context: NonEmptyString | None = None
     network: HandoffNetwork
+    _compact_result: ClassVar[bool] = False
 
     @model_validator(mode="after")
     def validate_source_ancestry(self, info: ValidationInfo) -> HandoffManifestBase:
@@ -363,7 +366,8 @@ class HandoffManifestBase(StructuredOutputModel):
                     raise ValueError("Source ancestry owner is not a current or stage-parent owner.")
                 if imported.evidence is None:
                     raise ValueError("v2 source ancestry requires embedded evidence.")
-            if not (info.context or {}).get("ancestry_snapshot"):
+            # Compact tool-result copies carry no bytes to verify; files never use them.
+            if not self._compact_result and not (info.context or {}).get("ancestry_snapshot"):
                 from .import_lineage import verify_source_ancestry
                 verify_source_ancestry(self.source_ancestry)
         return self
@@ -417,33 +421,38 @@ class NeKoToMaBoSSHandoffManifest(HandoffManifestBase):
         return self
 
 
-def compact_manifest(manifest):
-    """Copy of a manifest for tool results, without the ancestry byte copies.
+def _omit_ancestry_blobs(data):
+    """Drop ``source_ancestry[*].evidence.blobs`` for a tool-result copy.
 
-    ``source_ancestry[*].evidence.blobs`` holds base64 copies of every imported
-    source file, which can exceed a client's result limit. The manifest file on
-    disk keeps them, and handoff bundles carry them between servers.
+    The blobs hold base64 copies of every imported source file, which can exceed
+    a client's result limit. The manifest file on disk keeps them, and handoff
+    bundles carry them between servers.
     """
-    if not getattr(manifest, "source_ancestry", None):
-        return manifest
-    ancestry = [
-        entry.model_copy(update={"evidence": entry.evidence.model_copy(update={"blobs": {}})})
-        if entry.evidence is not None else entry
-        for entry in manifest.source_ancestry
-    ]
-    return manifest.model_copy(update={"source_ancestry": ancestry})
+    if isinstance(data, BaseModel):
+        data = data.model_dump()
+    if isinstance(data, dict) and data.get("source_ancestry"):
+        data = {**data, "source_ancestry": [
+            {**entry, "evidence": {**entry["evidence"], "blobs": {}}}
+            if isinstance(entry, dict) and entry.get("evidence") else entry
+            for entry in data["source_ancestry"]
+        ]}
+    return data
 
 
-def compact_result_manifests(result, *fields: str):
-    """Replace a validated result's inline manifests with compact copies.
+class CompactNeKoToMaBoSSHandoffManifest(NeKoToMaBoSSHandoffManifest):
+    """Manifest as returned in tool results, without ancestry bytes.
 
-    Done after validation, which needs the ancestry bytes to verify them.
+    Only tool-result fields use this type; loading a manifest file always
+    verifies the ancestry bytes.
     """
-    for name in fields:
-        manifest = getattr(result, name)
-        if manifest is not None:
-            setattr(result, name, compact_manifest(manifest))
-    return result
+
+    model_config = ConfigDict(title="NeKoToMaBoSSHandoffManifest")
+    _compact_result: ClassVar[bool] = True
+
+    @model_validator(mode="before")
+    @classmethod
+    def _omit_blobs(cls, data):
+        return _omit_ancestry_blobs(data)
 
 
 class NeKoHandoffExportResult(StructuredOutputModel):
@@ -452,7 +461,7 @@ class NeKoHandoffExportResult(StructuredOutputModel):
     server: Literal["NeKo"]
     session_id: NonEmptyString
     manifest_file: HandoffArtifact
-    manifest: NeKoToMaBoSSHandoffManifest
+    manifest: CompactNeKoToMaBoSSHandoffManifest
     created_files: list[NonEmptyString] = Field(
         default_factory=list,
         description="Every file this export wrote.",
@@ -484,7 +493,7 @@ class MaBoSSHandoffImportResult(StructuredOutputModel):
     server: Literal["MaBoSS"]
     session_id: NonEmptyString
     source_manifest_file: HandoffArtifact
-    source_manifest: NeKoToMaBoSSHandoffManifest
+    source_manifest: CompactNeKoToMaBoSSHandoffManifest
     bnd_file: HandoffArtifact
     cfg_file: HandoffArtifact
     nodes: list[NonEmptyString] = Field(min_length=1)
@@ -626,13 +635,29 @@ class MaBoSSToPhysiCellHandoffManifest(HandoffManifestBase):
         return self
 
 
+class CompactMaBoSSToPhysiCellHandoffManifest(MaBoSSToPhysiCellHandoffManifest):
+    """Manifest as returned in tool results, without ancestry bytes.
+
+    Only tool-result fields use this type; loading a manifest file always
+    verifies the ancestry bytes.
+    """
+
+    model_config = ConfigDict(title="MaBoSSToPhysiCellHandoffManifest")
+    _compact_result: ClassVar[bool] = True
+
+    @model_validator(mode="before")
+    @classmethod
+    def _omit_blobs(cls, data):
+        return _omit_ancestry_blobs(data)
+
+
 class MaBoSSHandoffExportResult(StructuredOutputModel):
     """Structured result returned by MaBoSS ``export_maboss_handoff``."""
 
     server: Literal["MaBoSS"]
     session_id: NonEmptyString
     manifest_file: HandoffArtifact
-    manifest: MaBoSSToPhysiCellHandoffManifest
+    manifest: CompactMaBoSSToPhysiCellHandoffManifest
     created_files: list[NonEmptyString] = Field(
         default_factory=list,
         description="Every file this export wrote.",
@@ -665,12 +690,12 @@ class PhysiCellHandoffImportResult(StructuredOutputModel):
     server: Literal["PhysiCell"]
     session_id: NonEmptyString
     source_manifest_file: HandoffArtifact
-    source_manifest: MaBoSSToPhysiCellHandoffManifest
+    source_manifest: CompactMaBoSSToPhysiCellHandoffManifest
     manifest_snapshot_file: HandoffArtifact
     bnd_file: HandoffArtifact
     cfg_file: HandoffArtifact
     result_file: HandoffArtifact | None = None
-    neko_manifest: NeKoToMaBoSSHandoffManifest | None = None
+    neko_manifest: CompactNeKoToMaBoSSHandoffManifest | None = None
     neko_manifest_file: HandoffArtifact | None = None
     bnet_file: HandoffArtifact | None = None
     target_cell_type: NonEmptyString

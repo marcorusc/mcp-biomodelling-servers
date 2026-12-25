@@ -1,5 +1,16 @@
 # Changelog
 
+## Unreleased
+
+### Fixed
+
+- NeKo `export_neko_handoff`, MaBoSS `import_neko_handoff` and
+  `export_maboss_handoff`, and PhysiCell `import_maboss_handoff` no longer
+  return an error after doing their work when the network was created from a
+  SIF file. The MCP layer checked the result's compact manifest (2.7.0) for
+  the ancestry bytes it leaves out. Result manifests now use a compact type;
+  manifest files and imports still verify every byte.
+
 ## 2.7.0 (2026-12-24)
 
 Fixes for problems found in recorded agent pipeline runs. Existing arguments
