@@ -6,6 +6,6 @@ try:
     __version__ = version("mcp-biomodelling-servers")
 except PackageNotFoundError:
     # Keep source-checkout execution aligned with the project metadata.
-    __version__ = "2.7.0"
+    __version__ = "2.7.1"
 
 __all__ = ["__version__"]
