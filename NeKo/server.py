@@ -31,7 +31,6 @@ from mcp_biomodelling_servers.handoff import (
     NeKoHandoffExportResult,
     NeKoToMaBoSSHandoffManifest,
     bnet_node_names,
-    compact_result_manifests,
     handoff_artifact,
     verify_handoff_artifact,
     write_handoff_manifest,
@@ -966,7 +965,6 @@ def export_neko_handoff(
             manifest=manifest,
             created_files=[str(path) for path in created_paths],
         )
-        compact_result_manifests(payload, "manifest")
     except Exception:
         for path in reversed(created_paths):
             try:

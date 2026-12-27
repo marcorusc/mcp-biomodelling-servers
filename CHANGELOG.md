@@ -1,5 +1,22 @@
 # Changelog
 
+## Unreleased
+
+### Fixed
+
+- NeKo `export_neko_handoff`, MaBoSS `import_neko_handoff` and
+  `export_maboss_handoff`, and PhysiCell `import_maboss_handoff` no longer
+  return an error after doing their work when the network was created from a
+  SIF file. The MCP layer checked the result's compact manifest (2.7.0) for
+  the ancestry bytes it leaves out. Result manifests now use a compact type;
+  manifest files and imports still verify every byte.
+
+### Documentation
+
+- The 2.7.0 notes now say that MaBoSS `nodes.csv` columns follow the model's
+  node order, which is what the server writes and what the run manifest's
+  `configuration.outputs` lists. The files do not change.
+
 ## 2.7.0 (2026-12-24)
 
 Fixes for problems found in recorded agent pipeline runs. Existing arguments
@@ -46,8 +63,9 @@ and result fields are unchanged; additions are optional.
 Exported files can differ byte for byte from 2.6.0, so hashes change:
 
 - NeKo BNET rules are sorted by target and every line ends with a newline.
-- MaBoSS `nodes.csv` has one column per output node in the configured
-  order, zero when never active; engine input files end with a newline;
+- MaBoSS `nodes.csv` has one column per output node in the model's node
+  order (corrected in 2.7.1; this line first said "configured order"), zero
+  when never active; engine input files end with a newline;
   handoff output nodes keep the order the caller gave.
 - PhysiCell XML names version 1.14.2, lists adhesion affinities for every
   cell type instead of `default`, and writes the PhysiBoSS output link

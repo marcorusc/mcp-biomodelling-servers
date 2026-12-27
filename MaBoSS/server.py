@@ -39,7 +39,6 @@ from mcp_biomodelling_servers.handoff import (
     PhysiCellTarget,
     bnd_node_names,
     bnet_node_names,
-    compact_result_manifests,
     handoff_artifact,
     load_handoff_manifest,
     verify_handoff_artifact,
@@ -561,7 +560,6 @@ def import_neko_handoff(
             output_nodes=output_nodes,
             requires_output_selection=not output_nodes,
         )
-        compact_result_manifests(payload, "source_manifest")
     except Exception:
         _rollback_artifacts(created_paths)
         raise
@@ -1315,7 +1313,6 @@ def export_maboss_handoff(
             manifest=manifest,
             created_files=[str(path) for path in created_paths],
         )
-        compact_result_manifests(payload, "manifest")
     except Exception:
         _rollback_artifacts(created_paths)
         raise
